@@ -1,5 +1,7 @@
 <div align="center">
 
+![CybWatch — CybSpark](docs/cover.jpg)
+
 # ◈ CybWatch
 
 **Stay ahead of certificate expiry.**
