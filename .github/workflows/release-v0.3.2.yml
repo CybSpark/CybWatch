@@ -1,0 +1,82 @@
+name: Release v0.3.2
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-v0.3.2.yml'
+permissions:
+  contents: read
+concurrency:
+  group: release-v0.3.2
+  cancel-in-progress: false
+jobs:
+  test:
+    uses: ./.github/workflows/tests.yml
+  package:
+    uses: ./.github/workflows/windows.yml
+  publish:
+    needs: [test, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: CybWatch-Windows-x64
+          path: release-input
+      - name: Prepare and validate release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          cd release-input
+          test -s CybWatch-Windows-x64.exe
+          test -s SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          python -c "from pathlib import Path; assert Path('CybWatch-Windows-x64.exe').read_bytes()[:2] == b'MZ'"
+          cp CybWatch-Windows-x64.exe ../release-assets/
+          cp SHA256SUMS.txt ../release-assets/CybWatch-Windows-x64-SHA256SUMS.txt
+          cd ..
+          python -c "import json,os; from pathlib import Path; assert json.loads(Path('release-input/BUILD-ENVIRONMENT.json').read_text(encoding='utf-8-sig'))['source_commit'] == os.environ['GITHUB_SHA']"
+          cp release-input/BUILD-ENVIRONMENT.json release-assets/CybWatch-Windows-BUILD-ENVIRONMENT.json
+          ls -l release-assets
+      - name: Publish new prerelease only after every required check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: 'v0.3.2'
+          RELEASE_NOTES: 'release-notes/v0.3.2.md'
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_REPOSITORY" = CybSpark/CybWatch
+          test -s "$RELEASE_NOTES"
+          # Refuse to replace an existing release or tag.
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to overwrite.' >&2
+            exit 1
+          fi
+          existing=$(git ls-remote --tags origin "refs/tags/$RELEASE_TAG")
+          test -z "$existing"
+          gh release create "$RELEASE_TAG" release-assets/* --target "$GITHUB_SHA" --title "CybWatch 0.3.2" --notes-file "$RELEASE_NOTES" --prerelease --draft
+          gh release view "$RELEASE_TAG" --json isDraft,isPrerelease,tagName,targetCommitish,assets > release-receipt.json
+          python - <<'PYVERIFY'
+          import json, os, hashlib
+          from pathlib import Path
+          receipt=json.loads(Path('release-receipt.json').read_text())
+          assert receipt['isDraft'] and receipt['isPrerelease']
+          assert receipt['tagName']==os.environ['RELEASE_TAG']
+          assert receipt['targetCommitish']==os.environ['GITHUB_SHA']
+          want={p.name:p.stat().st_size for p in Path('release-assets').iterdir() if p.is_file()}
+          actual={a['name']:a['size'] for a in receipt['assets']}
+          assert want==actual, (want,actual)
+          for asset in receipt['assets']:
+              expected='sha256:'+hashlib.sha256((Path('release-assets')/asset['name']).read_bytes()).hexdigest()
+              assert asset.get('digest')==expected, 'Release asset digest missing or different: '+asset['name']
+          PYVERIFY
+          gh release edit "$RELEASE_TAG" --draft=false --prerelease
+          gh release view "$RELEASE_TAG" --json tagName,isDraft,isPrerelease,url,assets

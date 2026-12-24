@@ -292,3 +292,6 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 12px; color: 
   .event-meta small { margin: 0; }
   .event-controls select { max-width: 100%; }
 }
+
+/* Session gate is separate from the protected workbench. */
+.session-panel{margin-top:24px;padding-bottom:16px;max-width:680px}.session-panel form{display:flex;align-items:end;gap:12px;padding:12px 20px;flex-wrap:wrap}.session-panel form label{flex:1;min-width:180px}.session-panel input{width:100%}.session-panel #sessionMessage{padding:0 20px;color:var(--error,#B42318);font-size:13px;overflow-wrap:anywhere}

@@ -6,4 +6,4 @@ COPY cybwatch.py ./
 COPY web ./web
 USER cybwatch
 EXPOSE 8787
-CMD ["python", "cybwatch.py", "--bind", "0.0.0.0"]
+CMD ["python", "cybwatch.py", "--bind", "0.0.0.0", "--container-mode"]

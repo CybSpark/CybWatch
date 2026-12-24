@@ -14,7 +14,7 @@ if errorlevel 1 (
   echo Installing CybWatch dependencies into its local virtual environment...
   ".venv\Scripts\python.exe" -m pip install -r requirements.txt || goto :fail
 )
-echo Open http://localhost:8787 after the monitor starts.
+echo Open the private dashboard link printed by CybWatch after it starts.
 ".venv\Scripts\python.exe" cybwatch.py %*
 exit /b %errorlevel%
 :fail

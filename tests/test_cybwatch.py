@@ -131,15 +131,15 @@ class HistoryTest(unittest.TestCase):
     def test_migration_and_bounded_history(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"targets.json"
-            path.write_text(json.dumps({"targets":[dict(id="a",host="example.test",port=443,label="",
+            path.write_text(json.dumps({"targets":[dict(id="a"*16,host="example.test",port=443,label="",
                 warn_days=30,result=self.result())]}))
             s=Store(path)
             self.assertEqual(s.snapshot()["events"],[])
-            s.update_result("a",self.result(fingerprint="b"*64))
+            s.update_result("a"*16,self.result(fingerprint="b"*64))
             self.assertEqual([e["kind"] for e in s.snapshot()["events"]],["certificate_changed"])
             with patch("cybwatch.MAX_EVENTS",3):
                 for i in range(6):
-                    s.update_result("a",self.result(status="warning" if i%2==0 else "healthy",fingerprint="b"*64))
+                    s.update_result("a"*16,self.result(status="warning" if i%2==0 else "healthy",fingerprint="b"*64))
                 self.assertEqual(len(s.snapshot()["events"]),3)
                 self.assertEqual(len(Store(path).snapshot()["events"]),3)
             self.assertEqual(MAX_EVENTS,500)
@@ -162,6 +162,9 @@ class HTTPTest(unittest.TestCase):
             try:
                 self.assertEqual(req("GET","/",host="evil.example")[0],403)
                 self.assertIn(b"CybWatch",req("GET","/")[1])
+                # Source pages are public, but session keys and all data are not.
+                self.assertNotIn(TOKEN.encode(),req("GET","/")[1])
+                self.assertEqual(req("GET","/api/targets",token="wrong")[0],403)
                 self.assertEqual(req("POST","/api/targets",{"host":"localhost"},token="wrong")[0],403)
                 self.assertEqual(req("POST","/api/targets",{"host":"https://bad.example"})[0],400)
                 status,body=req("POST","/api/targets",{"host":"localhost","port":443})

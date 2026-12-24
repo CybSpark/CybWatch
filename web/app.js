@@ -1,8 +1,22 @@
 "use strict";
 const $ = id => document.getElementById(id);
-const token = document.querySelector('meta[name="cybwatch-token"]').content;
-const en={overview:"Overview",local:"Local workspace",private:"Your targets stay on this machine.",notifications:"Notifications",live:"Local monitor",secure:"CERTIFICATE INTELLIGENCE",title:"Certificate monitor",intro:"Check TLS expiry, certificate trust and connection status.",checkAll:"Check all",total:"Total targets",tracked:"Endpoints tracked",healthy:"Healthy",verified:"Valid and trusted",warning:"Expiring soon",threshold:"Within alert threshold",issues:"Needs attention",issuesSub:"Expiry, trust or connection",targets:"Monitored endpoints",export:"↓ Export CSV",host:"Hostname / IP",port:"Port",label:"Label",days:"Warn (days)",add:"+ Add target",all:"All statuses",pending:"Pending",endpoint:"Endpoint",status:"Status",remaining:"Days left",expiry:"Expiry UTC",trust:"Trust",actions:"Actions",empty:"No endpoints yet",emptySub:"Add a hostname to begin checking its TLS certificate.",principle:"Inspect, don't bypass.",principleSub:"CybWatch separates certificate expiry from chain and hostname verification. An untrusted certificate is never marked healthy.",footer:"Read-only TLS checks. No telemetry.",expired:"Expired",untrusted:"Untrusted",not_yet_valid:"Not yet valid",unreachable:"Unreachable",yes:"Verified",no:"Not verified",check:"Check",remove:"Remove",search:"Search endpoints",noMatch:"No matching endpoints",confirm:"Remove this target from local monitoring?",queued:"Check queued. Results will refresh automatically.",added:"Target added. Inspecting certificate…",removed:"Target removed.",updated:"Auto-check every",seconds:"s · last refreshed",notificationOn:"Browser notifications enabled for this open dashboard.",notificationOff:"Browser notification permission unavailable or denied.",notifyTitle:"Certificate needs attention",requestError:"Request failed"};
-const ru={overview:"Обзор",local:"Локальный режим",private:"Адреса остаются на вашем компьютере.",notifications:"Уведомления",live:"Локальный монитор",secure:"КОНТРОЛЬ СЕРТИФИКАТОВ",title:"Мониторинг сертификатов",intro:"Сроки действия TLS-сертификатов, доверие и состояние соединения.",checkAll:"Проверить все",total:"Всего адресов",tracked:"На мониторинге",healthy:"В норме",verified:"Действительны и доверены",warning:"Скоро истекают",threshold:"В пределах порога",issues:"Требуют внимания",issuesSub:"Срок, доверие или связь",targets:"Наблюдаемые адреса",export:"↓ Скачать CSV",host:"Домен / IP",port:"Порт",label:"Название",days:"Порог (дни)",add:"+ Добавить",all:"Все статусы",pending:"Ожидает",endpoint:"Адрес",status:"Статус",remaining:"Осталось дней",expiry:"Истекает (UTC)",trust:"Доверие",actions:"Действия",empty:"Пока нет адресов",emptySub:"Добавьте домен для проверки TLS-сертификата.",principle:"Проверка без обхода.",principleSub:"Срок действия оценивается отдельно от доверия цепочке и проверки имени. Недоверенный сертификат никогда не помечается как исправный.",footer:"Только проверка TLS. Без телеметрии.",expired:"Истёк",untrusted:"Не доверен",not_yet_valid:"Ещё не действует",unreachable:"Недоступен",yes:"Проверено",no:"Не проверено",check:"Проверить",remove:"Удалить",search:"Поиск адресов",noMatch:"Нет совпадений",confirm:"Удалить адрес из локального мониторинга?",queued:"Проверка запущена. Результаты обновятся автоматически.",added:"Адрес добавлен. Проверяем сертификат…",removed:"Адрес удалён.",updated:"Автопроверка каждые",seconds:"с · обновлено",notificationOn:"Уведомления включены для открытой панели.",notificationOff:"Уведомления недоступны или запрещены браузером.",notifyTitle:"Требуется внимание",requestError:"Ошибка запроса"};
+const offlineDemo = document.querySelector('meta[name="cybwatch-offline-demo"]').content === "true";
+const SESSION_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+let token = "";
+function consumeSessionLink() {
+  const match=location.hash.match(/^#session=([A-Za-z0-9_-]{43})$/);
+  if(!match)return false;
+  token=match[1];
+  try {sessionStorage.setItem("cybwatch-session",token)} catch {}
+  history.replaceState(null,"",location.pathname+location.search);
+  return true;
+}
+if(!offlineDemo&&!consumeSessionLink()) {
+  try {token=sessionStorage.getItem("cybwatch-session")||""} catch {}
+}
+
+const en={overview:"Overview",local:"Local workspace",private:"Local storage; DNS and TLS reveal endpoint names to network peers.",notifications:"Notifications",live:"Local monitor",secure:"CERTIFICATE INTELLIGENCE",title:"Certificate monitor",intro:"Check TLS expiry, certificate trust and connection status.",checkAll:"Check all",total:"Total targets",tracked:"Endpoints tracked",healthy:"Healthy",verified:"Valid and trusted",warning:"Expiring soon",threshold:"Within alert threshold",issues:"Needs attention",issuesSub:"Expiry, trust or connection",targets:"Monitored endpoints",export:"↓ Export CSV",host:"Hostname / IP",port:"Port",label:"Label",days:"Warn (days)",add:"+ Add target",all:"All statuses",pending:"Pending",endpoint:"Endpoint",status:"Status",remaining:"Days left",expiry:"Expiry UTC",trust:"Trust",actions:"Actions",empty:"No endpoints yet",emptySub:"Add a hostname to begin checking its TLS certificate.",principle:"Inspect, don't bypass.",principleSub:"CybWatch separates certificate expiry from chain and hostname verification. An untrusted certificate is never marked healthy.",footer:"Read-only TLS checks. No telemetry.",expired:"Expired",untrusted:"Untrusted",not_yet_valid:"Not yet valid",unreachable:"Unreachable",yes:"Verified",no:"Not verified",check:"Check",remove:"Remove",search:"Search endpoints",noMatch:"No matching endpoints",confirm:"Remove this target from local monitoring?",queued:"Check queued. Results will refresh automatically.",added:"Target added. Inspecting certificate…",removed:"Target removed.",updated:"Auto-check every",seconds:"s · last refreshed",notificationOn:"Browser notifications enabled for this open dashboard.",notificationOff:"Browser notification permission unavailable or denied.",notifyTitle:"Certificate needs attention",requestError:"Request failed"};
+const ru={overview:"Обзор",local:"Локальный режим",private:"Данные хранятся локально; DNS и TLS раскрывают имена адресов сетевым участникам.",notifications:"Уведомления",live:"Локальный монитор",secure:"КОНТРОЛЬ СЕРТИФИКАТОВ",title:"Мониторинг сертификатов",intro:"Сроки действия TLS-сертификатов, доверие и состояние соединения.",checkAll:"Проверить все",total:"Всего адресов",tracked:"На мониторинге",healthy:"В норме",verified:"Действительны и доверены",warning:"Скоро истекают",threshold:"В пределах порога",issues:"Требуют внимания",issuesSub:"Срок, доверие или связь",targets:"Наблюдаемые адреса",export:"↓ Скачать CSV",host:"Домен / IP",port:"Порт",label:"Название",days:"Порог (дни)",add:"+ Добавить",all:"Все статусы",pending:"Ожидает",endpoint:"Адрес",status:"Статус",remaining:"Осталось дней",expiry:"Истекает (UTC)",trust:"Доверие",actions:"Действия",empty:"Пока нет адресов",emptySub:"Добавьте домен для проверки TLS-сертификата.",principle:"Проверка без обхода.",principleSub:"Срок действия оценивается отдельно от доверия цепочке и проверки имени. Недоверенный сертификат никогда не помечается как исправный.",footer:"Только проверка TLS. Без телеметрии.",expired:"Истёк",untrusted:"Не доверен",not_yet_valid:"Ещё не действует",unreachable:"Недоступен",yes:"Проверено",no:"Не проверено",check:"Проверить",remove:"Удалить",search:"Поиск адресов",noMatch:"Нет совпадений",confirm:"Удалить адрес из локального мониторинга?",queued:"Проверка запущена. Результаты обновятся автоматически.",added:"Адрес добавлен. Проверяем сертификат…",removed:"Адрес удалён.",updated:"Автопроверка каждые",seconds:"с · обновлено",notificationOn:"Уведомления включены для открытой панели.",notificationOff:"Уведомления недоступны или запрещены браузером.",notifyTitle:"Требуется внимание",requestError:"Ошибка запроса"};
 let language="en";try{language=localStorage.getItem("cybwatch-language")==="ru"?"ru":"en"}catch{}
 Object.assign(en,{summary:"Certificate summary",statusFilter:"Filter by status",historyFilter:"History filter",changeLanguage:"Switch to Russian"});
 Object.assign(ru,{summary:"Сводка сертификатов",statusFilter:"Фильтр по статусу",historyFilter:"Фильтр истории",changeLanguage:"Переключить на английский"});
@@ -10,13 +24,36 @@ en.demoBanner="DEMO · Simulated results only. No TLS connections are made.";
 ru.demoBanner="ДЕМО · Только синтетические данные. TLS-соединения не выполняются.";
 Object.assign(en,{history:"Certificate history & alerts",historyIntro:"Events are saved locally while the monitor is running, even if this tab is closed.",historyExport:"↓ History CSV",eventsSaved:"events saved",alertsSaved:"alerts",allEvents:"All events",onlyAlerts:"Alerts only",onlyChanges:"Certificate changes",historyEmpty:"No matching events yet",historyEmptySub:"The first result, status changes and certificate fingerprint changes appear here.",moreEvents:"Show more",first_check:"First check",status_changed:"Status changed",certificate_changed:"Certificate changed",alert:"Alert",eventInfo:"Event",eventLimit:"Last 500 events retained",showing:"Showing",of:"of",certificateObserved:"Observed unverified certificate",certificateVerified:"Observed verified certificate",fingerprint:"SHA-256",previous:"Previous",newValue:"New",additionalEvents:"new certificate events; see the local log"});
 Object.assign(ru,{history:"История сертификатов и оповещения",historyIntro:"События сохраняются локально, пока монитор работает, даже при закрытой вкладке.",historyExport:"↓ История CSV",eventsSaved:"событий",alertsSaved:"оповещений",allEvents:"Все события",onlyAlerts:"Только оповещения",onlyChanges:"Изменения сертификатов",historyEmpty:"Пока нет подходящих событий",historyEmptySub:"Здесь появятся первые результаты, изменения статуса и отпечатков сертификатов.",moreEvents:"Показать ещё",first_check:"Первая проверка",status_changed:"Изменение статуса",certificate_changed:"Изменение сертификата",alert:"Внимание",eventInfo:"Событие",eventLimit:"Хранятся последние 500 событий",showing:"Показано",of:"из",certificateObserved:"Получен недоверенный сертификат",certificateVerified:"Получен доверенный сертификат",fingerprint:"SHA-256",previous:"Было",newValue:"Стало",additionalEvents:"новых событий; см. локальный журнал"});
+Object.assign(en,{sessionTitle:"Open your local session",sessionHelp:"Open the private dashboard link shown in the CybWatch console, or enter its session key. Do not share the link or key.",sessionKey:"Session key",sessionOpen:"Open session",sessionError:"Invalid or expired session key. Use the link from the running CybWatch console."});
+Object.assign(ru,{sessionTitle:"Открыть локальную сессию",sessionHelp:"Откройте частную ссылку, указанную в консоли запущенного CybWatch, или введите ключ сессии. Не передавайте ссылку и ключ другим.",sessionKey:"Ключ сессии",sessionOpen:"Открыть сессию",sessionError:"Ключ сессии недействителен или устарел. Используйте ссылку из консоли запущенного CybWatch."});
 let targets=[],events=[],seenEvents=new Set(),ready=false,notifications=false,interval=900,lastSync=null,loading=false,eventLimit=20;
 const tr=k=>(language==="ru"?ru:en)[k]||k;
 const issue=s=>!["healthy","warning","pending"].includes(s);
 const status=t=>t.result?.status||"pending";
 function translate(){document.documentElement.lang=language;document.querySelectorAll("[data-i]").forEach(el=>{el.textContent=tr(el.dataset.i)});document.querySelectorAll("[data-i-label]").forEach(el=>{el.setAttribute("aria-label",tr(el.dataset.iLabel))});$("lang").setAttribute("aria-label",tr("changeLanguage"));$("lang").textContent=language==="en"?"RU":"EN";$("search").placeholder=tr("search");render()}
 function notifyText(s,error=false){$("message").textContent=s;$("message").classList.toggle("error",error)}
-async function api(url, method="GET", body){let r=await fetch(url,{method,headers:{"X-CybWatch-Token":token,"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)});let j=await r.json();if(!r.ok)throw Error(j.error||tr("requestError"));return j}
+async function api(url, method="GET", body) {
+  const sentToken=token;
+  let r = await fetch(url,{method,headers:{"X-CybWatch-Token":sentToken,"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)});
+  if(r.status===403){if(token===sentToken)forgetSession();throw Error(tr("sessionError"))}
+  let j=await r.json();if(!r.ok)throw Error(j.error||tr("requestError"));return j;
+}
+function exportCsv(selector,path,baseName) {
+  document.querySelector(selector).addEventListener("click", async event => {
+    event.preventDefault();
+    try {
+      const r=await fetch(path,{headers:{"X-CybWatch-Token":token}});
+      if(r.status===403){forgetSession();throw Error(tr("sessionError"))}
+      if(!r.ok)throw Error(tr("requestError"));
+      const name=/filename="([^"]+)"/.exec(r.headers.get("Content-Disposition")||"")?.[1]||baseName;
+      const link=document.createElement("a");
+      const url=URL.createObjectURL(await r.blob());link.href=url;link.download=name;
+      document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+    } catch(e) {notifyText(e.message,true)}
+  });
+}
+exportCsv('[data-i="export"]',"/api/export","cybwatch.csv");
+exportCsv('[data-i="historyExport"]',"/api/history/export","cybwatch-history.csv");
 function elem(tag,text,cls){let n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 function td(trNode,text){const n=elem("td",text);trNode.append(n);return n}
 function date(value){return value?new Date(value).toISOString().slice(0,10):"—"}
@@ -67,9 +104,10 @@ function render(){
   renderHistory();
 }
 async function load(){
- if(loading)return;loading=true;
+ if(loading||(!offlineDemo&&!SESSION_PATTERN.test(token)))return;loading=true;
  try{
   const data=await api("/api/targets");targets=data.targets;events=data.events||[];interval=data.interval;lastSync=new Date();$("demoBanner").hidden=!data.demo;
+  $("workspace").hidden=false;$("sessionGate").hidden=true;$("notify").disabled=Boolean(data.demo);
   if(data.demo){$("host").placeholder="example.test"; $("notify").disabled=true;}
   const recent=events.filter(e=>!seenEvents.has(e.id)&&(e.alert||e.kind==="certificate_changed"));
   if(ready&&notifications&&!data.demo&&recent.length){
@@ -78,7 +116,10 @@ async function load(){
    try{new Notification(tr("notifyTitle"),{body:message})}catch{notifications=false}
   }
   seenEvents=new Set(events.map(e=>e.id));ready=true;render();
- }catch(e){notifyText(e.message,true)}
+ }catch(e){
+   if(!offlineDemo && $("workspace").hidden)$("sessionMessage").textContent=e.message;
+   else notifyText(e.message,true)
+ }
  finally{loading=false}
 }
 async function perform(path,method,message,body){try{await api(path,method,body);notifyText(message);while(loading)await new Promise(resolve=>setTimeout(resolve,25));await load();return true}catch(e){notifyText(e.message,true);return false}}
@@ -89,4 +130,27 @@ $("showMore").addEventListener("click",()=>{eventLimit+=20;renderHistory()});
 $("search").addEventListener("input",render);$("filter").addEventListener("change",render);
 $("lang").addEventListener("click",()=>{language=language==="en"?"ru":"en";try{localStorage.setItem("cybwatch-language",language)}catch{};translate()});
 $("notify").addEventListener("click",async()=>{try{notifications=typeof Notification!=="undefined"&&await Notification.requestPermission()==="granted"}catch{notifications=false}notifyText(tr(notifications?"notificationOn":"notificationOff"),!notifications)});
-translate();load();setInterval(load,3000);
+function forgetSession() {
+  token="";
+  try{sessionStorage.removeItem("cybwatch-session")}catch{}
+  targets=[];events=[];seenEvents=new Set();ready=false;notifications=false;lastSync=null;
+  $("workspace").hidden=true;$("sessionGate").hidden=false;$("notify").disabled=true;
+  $("sessionMessage").textContent=tr("sessionError");render();
+}
+$("sessionForm").addEventListener("submit",event=>{
+  event.preventDefault();
+  const candidate=$("sessionInput").value.trim();
+  $("sessionInput").value="";
+  if(!SESSION_PATTERN.test(candidate)){$("sessionMessage").textContent=tr("sessionError");return}
+  token=candidate;
+  try {sessionStorage.setItem("cybwatch-session",token)} catch {}
+  $("sessionMessage").textContent="";
+  load();
+});
+translate();
+if(offlineDemo){$("workspace").hidden=false;$("sessionGate").hidden=true;load()}
+else {
+  $("sessionGate").hidden=false;$("notify").disabled=true;load();
+  window.addEventListener("hashchange",()=>{if(consumeSessionLink())load()});
+}
+setInterval(load,3000);

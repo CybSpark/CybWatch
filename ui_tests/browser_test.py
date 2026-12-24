@@ -7,7 +7,7 @@ import sys
 import os
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cybwatch import App, Store, Monitor, ThreadingHTTPServer, demo_data, demo_probe
+from cybwatch import App, Store, Monitor, ThreadingHTTPServer, demo_data, demo_probe, TOKEN
 from playwright.sync_api import sync_playwright, expect
 
 
@@ -28,7 +28,17 @@ def main():
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.goto(f"http://127.0.0.1:{server.server_port}")
+                expect(page.locator("#sessionGate")).to_be_visible()
+                expect(page.locator("#workspace")).to_be_hidden()
+                assert page.request.get(f"http://127.0.0.1:{server.server_port}/api/targets").status == 403
+                assert TOKEN not in page.content()
+                # Private session link unlocks the same tab, even after a bare URL.
+                page.goto(f"http://127.0.0.1:{server.server_port}/#session={TOKEN}")
                 page.locator("#rows tr").nth(3).wait_for()
+                assert "#session=" not in page.url
+                page.reload()
+                page.locator("#rows tr").nth(3).wait_for()
+                expect(page.locator("#sessionGate")).to_be_hidden()
                 assert page.locator("#demoBanner").is_visible()
                 assert page.locator("#total").inner_text() == "4"
                 assert page.locator("#healthy").inner_text() == "1"

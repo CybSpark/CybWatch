@@ -19,25 +19,25 @@ CybWatch watches explicitly configured TLS endpoints, distinguishes certificate 
 - Optional in-browser notifications for new alert or certificate-change events while the dashboard is open.
 - CSV export with spreadsheet formula-injection protection.
 - English and Russian interfaces, mobile-friendly layout.
-- Local JSON storage, bounded five-worker checks, duplicate-target protection.
+- Local JSON storage, bounded five-worker checks and request handling, duplicate-target protection.
 
 ## Try it in 60 seconds
 
 Download [demo.html](demo.html) (use GitHub’s download button) and open it locally in a modern browser. It is a stand-alone simulated dashboard with fictional .test targets and no network connections. Nothing is monitored in this preview.
 
-For the real monitor on Windows, run `start-windows.cmd`; on Linux/macOS, run `sh start.sh`. The launcher installs dependencies into a local virtual environment if needed (first run requires internet). Open http://localhost:8787. For an isolated server-side demo, run `python cybwatch.py --demo`.
+For the real monitor on Windows, run `start-windows.cmd`; on Linux/macOS, run `sh start.sh`. The launcher installs dependencies into a local virtual environment if needed (first run requires internet). Open the private dashboard URL printed in the console. For an isolated server-side demo, run `python cybwatch.py --demo`.
 
 ## Windows standalone executable (x64)
 
-Download `CybWatch-Windows-x64.exe` and its SHA-256 checksum from [Releases](https://github.com/CybSpark/CybWatch/releases). No Python installation is needed for the executable. Double-click to start the local server and open http://127.0.0.1:8787. Keep the console window open while working; press Ctrl+C to stop the server. Targets are stored in `%LOCALAPPDATA%\\CybSpark\\CybWatch\\targets.json` by default; `--data` can override this.
+Download `CybWatch-Windows-x64.exe` and its SHA-256 checksum from [Releases](https://github.com/CybSpark/CybWatch/releases). No Python installation is needed for the executable. Double-click to start the local server and open its private session link in the browser. Keep the console window open while working; press Ctrl+C to stop the server. Targets are stored in `%LOCALAPPDATA%\\CybSpark\\CybWatch\\targets.json` by default; `--data` can override this.
 
 The executable is **unsigned** and may trigger Windows SmartScreen. Verify its SHA-256 against the published manifest before running; follow your organization's software approval policy. It is built and smoke-tested on a Windows GitHub Actions runner. Command-line options remain available: `CybWatch-Windows-x64.exe --help`.
 
-Choose v0.3.1 or later for the refreshed dashboard; older releases may use the previous interface.
+Choose v0.3.2 or later for the hardened local session, storage and request handling. Earlier versions do not have these protections.
 
 ## Screenshots
 
-Actual screenshots from the automated Chromium browser test using **synthetic demo data**.
+Screenshots from the preceding redesigned interface's automated Chromium test using **synthetic demo data**; they show the dashboard after opening a session.
 
 ![CybWatch desktop dashboard](docs/cybwatch-desktop.webp)
 
@@ -55,13 +55,13 @@ python -m pip install -r requirements.txt
 python cybwatch.py
 ```
 
-Open **http://localhost:8787**. Add a hostname you are authorized to monitor (default port 443). The first check is queued automatically. Select **Check all** for a manual refresh. The default check interval is 15 minutes.
+Open the **private dashboard link** printed in the console (the key is in the URL fragment). Add a hostname you are authorized to monitor (default port 443). The first check is queued automatically. Select **Check all** for a manual refresh. The default check interval is 15 minutes.
 
 ### Docker Compose (optional)
 ```bash
 docker compose up -d --build
 ```
-The web UI is bound to the host loopback address, and targets persist in a named volume. Stop with `docker compose down` (without `-v` if you want to retain targets). Docker configuration is provided but has not been runtime-tested in the development environment.
+The web UI is published on host loopback only; use the private link printed by `docker compose logs cybwatch`. Targets persist in a named volume. The explicit container mode permits bridge traffic but all API calls still require the local session key. Stop with `docker compose down` (without `-v` if you want to retain targets). Docker configuration is provided but has not been runtime-tested in the development environment.
 
 ### Configuration
 ```bash
@@ -81,21 +81,23 @@ python cybwatch.py --port 8787 --interval 900 --data data/targets.json
 | Unreachable | Connection, handshake, or certificate parsing failed. |
 | Pending | Check has not returned yet. |
 
-TLS validation uses the OS/Python trust store. If validation fails, CybWatch retrieves certificate metadata in a separate TLS-only connection without sending any application data. Such results always remain untrusted. 
+TLS validation uses the OS/Python trust store. If validation fails, CybWatch retrieves certificate metadata in a separate TLS-only connection without sending any application data. Such results always remain untrusted; the failed verification and the separately observed certificate may be from different handshakes. Healthy means the platform trust chain, hostname and time checks passed, not revocation/OCSP or application health verification. 
 
 ## Certificate history and alerts
+
+A single check uses a shared deadline across bounded DNS and TLS connection work; a system DNS lookup already in progress may finish in a bounded daemon worker. Removing an endpoint cancels waiting checks; a connection already started may finish but its result is discarded. The dashboard caps active HTTP handlers and their connection lifetime. New POSIX storage directories are private and JSON is written through an exclusive temporary file with 0600 permissions. Use a user-owned private directory; on Windows use a private user directory with suitable ACLs. Invalid/oversized storage is refused rather than silently reset. Ambiguous Unicode hostnames (e.g. lossy IDNA mappings) must be entered as exact ASCII punycode; numeric IPv4 abbreviations are rejected. Only simple IPv6 scopes or numeric interface indices are accepted.
 
 The **Certificate history & alerts** panel keeps the last 500 events across monitored targets, persisted in the same local `targets.json`. It records the first result for each target, status transitions (including entering the warning or expired state and recovery), and a change of actual observed SHA-256 certificate fingerprint. Repeated identical checks are not added as duplicate events. The initial result of an unhealthy check is an alert; status transitions into a non-healthy state also create alerts. A certificate change is a separate observation, not proof of successful renewal. Both the old and new SHA-256 fingerprints and expiration dates are available in the history CSV. An untrusted observed certificate is labeled as such.
 
 A connection or handshake failure is recorded as `unreachable`, never as a certificate change. The last observed fingerprint is retained, so a different certificate after an outage is detected; old storage files are loaded without inventing retrospective events. Removing a target also removes its event history. Only the most recent 500 events are retained; export history before older events roll off.
 
-The event journal and console output work while the local monitor process is running, even if the browser is closed. When the dashboard is open, **Notifications** requests browser permission for new alerts or certificate-change events. Opening a dashboard does not send notifications for the existing log. No email, Telegram, webhook or other off-device alert is sent. If the monitor is stopped or the computer sleeps, there are no new checks until the monitor is running again. The offline demo provides fictional events and makes no network requests.
+The event journal and console output work while the local monitor process is running, even if the browser is closed. When the dashboard is open, **Notifications** requests browser permission for new alerts or certificate-change events. Opening a dashboard does not send notifications for the existing log. The app does not send email, Telegram, webhook or other off-device alerts. If the monitor is stopped or the computer sleeps, there are no new checks until the monitor is running again. The offline demo provides fictional events and makes no network requests.
 
 ## Security and scope
 
-This initial release is intended for a **single trusted local operator**, not as a public or multi-tenant web service. It has no login or remotely exposed admin API. Keep the port local. Do not expose it directly on the Internet or a shared network. Access to targets may include internal services that you manage; use only authorized targets. The monitor opens a TLS handshake, not a vulnerability scanner or credential collector.
+This preview is intended for a **single trusted local operator**, not as a public or multi-tenant web service. It has no user accounts or supported remote administration. Keep the port local. Do not expose it directly on the Internet or a shared network. Access to targets may include internal services that you manage; use only authorized targets. The monitor opens a TLS handshake, not a vulnerability scanner or credential collector.
 
-The dashboard uses host checks, a per-process token for mutations, and a restrictive Content Security Policy. The JSON file and history export may contain internal endpoint names, labels and certificate metadata. They are not encrypted; do not enter credentials or sensitive information into labels and review exports before sharing. CybWatch does not send telemetry or upload target data. A local attacker with access to the filesystem or process is outside its threat model.
+The dashboard validates local transport and Host, rejects mismatched browser origins, requires a fresh per-process session key for every API read, export and mutation, and uses a restrictive Content Security Policy. The key is printed only in the local console/session URL fragment and kept in the current browser tab's session storage; do not share it. A bare dashboard URL shows the session form and never embeds the key. Restarting invalidates old keys. Container mode is explicit and must retain loopback-only host publishing; this remains a single-operator tool, not a network service. The JSON file and history export may contain internal endpoint names, labels and certificate metadata. They are not encrypted; do not enter credentials or sensitive information into labels and review exports before sharing. CybWatch does not send telemetry or upload target data; DNS resolution and TLS handshakes (including SNI for DNS names) necessarily reveal endpoint names to network infrastructure. Browser notifications may be visible through operating-system notification history. Do not monitor unauthorized targets. A local attacker with access to the filesystem or process is outside its threat model.
 
 ## Tests
 

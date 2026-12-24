@@ -21,7 +21,7 @@ demoEvents.push(event(demoRows[1],"status_changed","healthy"));
 demoEvents.push(event(demoRows[2],"status_changed","warning"));
 demoEvents.push(event(demoRows[0],"certificate_changed","warning",{previous_fingerprint:fingerprint("1"),fingerprint:fingerprint("2"),previous_expires_at:new Date(Date.now()+2*86400000).toISOString(),previous_trusted:true}));
 async function api(url, method="GET", body){
- if(method==="GET")return {targets:JSON.parse(JSON.stringify(demoRows)),events:JSON.parse(JSON.stringify(demoEvents)),interval:900,demo:true};
+ if(method==="GET")return {targets:JSON.parse(JSON.stringify(demoRows)),events:JSON.parse(JSON.stringify(demoEvents)),interval:900,demo:true,version:"0.3.2"};
  if(method==="POST"&&url==="/api/targets"){
   const host=String(body.host).toLowerCase().trim();
   if(!/^[a-z0-9][a-z0-9.-]*\.test$/.test(host))throw Error("Offline demo: use a fictional .test hostname");
@@ -35,7 +35,7 @@ async function api(url, method="GET", body){
 const exportLink=document.querySelector('[data-i="export"]');
 exportLink.href="#";
 function demoDownload(rows,filename){
- const csv=v=>{let s=String(v??"");if(/^[=+\-@]/.test(s.trimStart())||/^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};
+ const csv=v=>{let s=String(v??"");if(/^[=+\-@＝＋－＠]/.test(s.trimStart())||/^[\u0000-\u001f\u007f-\u009f]/.test(s)||/^[\u0000-\u001f\u007f-\u009f]/.test(s.trimStart()))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};
  const url=URL.createObjectURL(new Blob([rows.map(r=>r.map(csv).join(",")).join("\r\n")],{type:"text/csv"}));const link=document.createElement("a");link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
 exportLink.addEventListener("click",event=>{
@@ -52,7 +52,7 @@ historyLink.addEventListener("click",event=>{
 });
 '''
 js=js[:a]+mock+js[b:]
-html=html.replace('<link rel="stylesheet" href="/style.css">','<style>'+css+'</style>').replace('<script src="/app.js" defer></script>','').replace('__TOKEN__','DEMO')
+html=html.replace('<link rel="stylesheet" href="/style.css">','<style>'+css+'</style>').replace('<script src="/app.js" defer></script>','').replace('name="cybwatch-offline-demo" content="false"','name="cybwatch-offline-demo" content="true"')
 html=html.replace('<head>','<head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; connect-src \'none\'; form-action \'none\'">')
 html=html.replace('</body>','<script>'+js+'</script></body>')
 (root/"demo.html").write_text(html,encoding="utf-8")

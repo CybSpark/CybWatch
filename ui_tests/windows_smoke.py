@@ -7,6 +7,8 @@ import socket
 import subprocess
 import sys
 import time
+import threading
+from urllib.error import HTTPError
 from urllib.request import urlopen, Request
 import zipfile
 
@@ -17,7 +19,18 @@ with socket.socket() as sock:
     port = sock.getsockname()[1]
 
 base = f"http://127.0.0.1:{port}"
-process = subprocess.Popen([str(exe), "--demo", "--port", str(port)])
+process = subprocess.Popen([str(exe), "--demo", "--port", str(port)],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           text=True, encoding="utf-8", errors="replace")
+session_ready = threading.Event()
+session = []
+def read_console():
+    for line in process.stdout:
+        match = re.search(r"#session=([A-Za-z0-9_-]{43})", line)
+        if match:
+            session.append(match.group(1))
+            session_ready.set()
+threading.Thread(target=read_console,daemon=True).start()
 try:
     deadline = time.monotonic() + 60
     while True:
@@ -32,21 +45,33 @@ try:
                 raise
             time.sleep(0.5)
     assert "<title>CybWatch" in html
-    assert "__TOKEN__" not in html
+    assert session_ready.wait(15), "Executable did not print a private session link"
+    token=session[0]
+    assert token not in html
+    assert "CybWatch 0.3.2" in html
+    for route in ["/api/targets", "/api/export", "/api/history/export"]:
+        try:
+            urlopen(base+route,timeout=5).close()
+            raise AssertionError("Anonymous API request was accepted")
+        except HTTPError as exc:
+            assert exc.code==403
+    def authenticated(route):
+        return urlopen(Request(base+route,headers={"X-CybWatch-Token":token}),timeout=5)
     for route in ["/style.css", "/app.js"]:
         with urlopen(base + route, timeout=5) as response:
             assert len(response.read()) > 100
-    with urlopen(base + "/api/targets", timeout=5) as response:
+    with authenticated("/api/targets") as response:
         data = json.load(response)
+    assert data["version"] == "0.3.2"
     assert data["demo"] is True and len(data["targets"]) >= 3
     assert all(t["host"].endswith(".test") for t in data["targets"])
     assert len(data["events"]) > 4 and any(e["alert"] for e in data["events"])
     assert any(e["kind"] == "certificate_changed" for e in data["events"])
     assert all(e["host"].endswith(".test") for e in data["events"])
-    with urlopen(base + "/api/history/export",timeout=5) as response:
+    with authenticated("/api/history/export") as response:
         assert "history-DEMO" in response.headers["Content-Disposition"]
         assert b"certificate_changed" in response.read()
-    with urlopen(base + "/api/export", timeout=5) as response:
+    with authenticated("/api/export") as response:
         assert "DEMO" in response.headers["Content-Disposition"]
         assert b".test" in response.read()
     print("CybWatch: frozen Windows executable served web assets and processed synthetic data successfully.")

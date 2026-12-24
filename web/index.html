@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="cybwatch-token" content="__TOKEN__">
+<meta name="cybwatch-offline-demo" content="false">
 <title>CybWatch · Certificate monitor</title>
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" defer></script>
@@ -15,6 +15,15 @@
   <div class="brand"><strong>CybWatch</strong><small>by CybSpark</small></div>
   <div class="top-actions"><span class="live" data-i="live">Local monitor</span><button id="lang" class="ghost" aria-label="Change language">RU</button><button id="notify" class="ghost" data-i="notifications">Notifications</button></div>
 </header>
+<section class="panel session-panel" id="sessionGate" hidden>
+  <div class="panel-head"><div><h2 data-i="sessionTitle">Open your local session</h2><p data-i="sessionHelp">Open the private dashboard link shown in the CybWatch console, or enter its session key. Do not share the link or key.</p></div></div>
+  <form id="sessionForm">
+    <label><span data-i="sessionKey">Session key</span><input id="sessionInput" type="password" maxlength="43" autocomplete="off" spellcheck="false" required></label>
+    <button class="primary" type="submit" data-i="sessionOpen">Open session</button>
+  </form>
+  <p id="sessionMessage" role="status" aria-live="polite"></p>
+</section>
+<div id="workspace" hidden>
 <div class="info demo-note" id="demoBanner" hidden><strong data-i="demoBanner">DEMO · Simulated results only. No TLS connections are made.</strong></div>
 <section class="page-head">
   <div><h1 data-i="title">Certificate monitor</h1><p data-i="intro">Check TLS expiry, certificate trust and connection status.</p></div>
@@ -48,6 +57,7 @@
 <div class="event-footer"><span id="eventCount"></span><button id="showMore" class="ghost" data-i="moreEvents" hidden>Show more</button></div>
 </section>
 <section class="info"><div><strong data-i="principle">Inspect, don't bypass.</strong> <span data-i="principleSub">CybWatch separates certificate expiry from chain and hostname verification. An untrusted certificate is never marked healthy.</span></div></section>
-<footer><span>CybWatch 0.3.1</span><span data-i="private">Your targets stay on this machine.</span><span data-i="footer">Read-only TLS checks. No telemetry.</span></footer>
+<footer><span>CybWatch 0.3.2</span><span data-i="private">Local storage; DNS and TLS reveal endpoint names to network peers.</span><span data-i="footer">Read-only TLS checks. No telemetry.</span></footer>
+</div>
 </main></div>
 </body></html>

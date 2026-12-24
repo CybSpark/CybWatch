@@ -5,19 +5,24 @@ import argparse
 import csv
 import hmac
 import io
+import ipaddress
 import json
 import logging
 import math
 import os
 import re
+import queue
+import stat
 import secrets
 import socket
 import ssl
 import threading
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
+import time
+import unicodedata
+from collections import deque
 from datetime import datetime, timezone, timedelta
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as _ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -28,6 +33,13 @@ WEB = Path(__file__).parent / "web"
 TIMEOUT = 8
 MAX_TARGETS = 100
 MAX_EVENTS = 500
+VERSION = "0.3.2"
+PROBE_WORKERS = 5
+MAX_HTTP_WORKERS = 16
+HTTP_DEADLINE = 20
+MAX_STORE_BYTES = 4 * 1024 * 1024
+MAX_CERT_FIELD = 2048
+STATUSES = {"healthy", "warning", "expired", "not_yet_valid", "untrusted", "unreachable"}
 TOKEN = secrets.token_urlsafe(32)
 LOG = logging.getLogger("cybwatch")
 
@@ -36,24 +48,51 @@ def utcnow():
     return datetime.now(timezone.utc)
 
 
+def bounded_text(value, limit):
+    return value[:limit] if isinstance(value, str) else ""
+
+
+def has_control(value):
+    return any(unicodedata.category(c) in {"Cc", "Cf", "Cs"} for c in value)
+
+
 def normalize(host, port=443):
-    if not isinstance(host, str) or not host.strip():
-        raise ValueError("Enter a hostname or IP address.")
-    host = host.strip().rstrip(".")
-    # Require explicit host names rather than opaque URLs or path inputs.
+    if not isinstance(host, str) or not host.strip() or len(host) > 253 or has_control(host):
+        raise ValueError("Enter a valid hostname or IP address (no control characters).")
+    host = host.strip()
+    if host.endswith("."):
+        host = host[:-1]
     try:
-        import ipaddress
-        host = str(ipaddress.ip_address(host))
+        # A link-local scope identifies the local interface, not the TLS name.
+        ip = ipaddress.ip_address(host)
+        if isinstance(ip, ipaddress.IPv6Address) and ip.scope_id:
+            if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,32}", ip.scope_id):
+                raise ValueError("Invalid IPv6 interface scope.")
+        host = str(ip)
     except ValueError:
+        if "%" in host or ":" in host:
+            raise ValueError("Invalid IP address or interface scope.")
+        # Python's built-in codec uses older IDNA name preparation. Keep
+        # unambiguous Unicode names (including Cyrillic), but never silently
+        # resolve a different name caused by lossy IDNA2003 mappings.
         try:
-            host = host.encode("idna").decode("ascii").lower()
+            candidate = unicodedata.normalize("NFC", host).lower()
+            ascii_host = candidate.encode("idna").decode("ascii").lower()
+            if not candidate.isascii() and ascii_host.encode("ascii").decode("idna").lower() != candidate:
+                raise ValueError("Ambiguous Unicode hostname; enter its exact ASCII punycode instead.")
+            host = ascii_host
         except UnicodeError as exc:
-            raise ValueError("Invalid hostname.") from exc
+            raise ValueError("Invalid or ambiguous hostname; use exact ASCII punycode.") from exc
+        labels = host.split(".")
         if len(host) > 253 or not all(
             re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
-            for label in host.split(".")
+            for label in labels
         ):
             raise ValueError("Invalid hostname. Use a domain name without a path.")
+        # Some system resolvers interpret shortened, octal or hex numeric
+        # forms as IPv4 addresses. Do not feed ambiguous forms to the resolver.
+        if all(re.fullmatch(r"(?:[0-9]+|0x[0-9a-f]+)", label) for label in labels):
+            raise ValueError("Use a canonical IPv4 address.")
     if isinstance(port, bool) or not isinstance(port, (str, int)):
         raise ValueError("Invalid port.")
     try:
@@ -78,68 +117,297 @@ def classify(not_before, not_after, now, trusted, warn_days):
     return "healthy", days
 
 
-def handshake(host, port, context, timeout):
-    with socket.create_connection((host, port), timeout=timeout) as raw:
-        with context.wrap_socket(raw, server_hostname=host) as sock:
-            return sock.getpeercert(binary_form=True), sock.version()
+def remaining(deadline, cancelled=None):
+    if cancelled is not None and cancelled():
+        raise TimeoutError("TLS check cancelled.")
+    seconds = deadline - time.monotonic()
+    if seconds <= 0:
+        raise TimeoutError("TLS check deadline exceeded.")
+    return seconds
 
 
-def probe(host, port, warn_days, timeout=TIMEOUT, now=None):
-    """Try normal TLS verification first. Retrieve metadata only on verification error.
+class BoundedResolver:
+    """Bound OS DNS calls; a hung system resolver cannot hold up shutdown."""
+    def __init__(self):
+        self.jobs = queue.Queue(maxsize=PROBE_WORKERS)
+        self.lock = threading.Lock()
+        self.started = False
 
-    The unverified connection never sends HTTP, application credentials or payloads.
-    It cannot be classified healthy, even when its expiry is far in the future.
-    """
-    now = now or utcnow()
-    base = {"checked_at": now.isoformat(), "trusted": False}
+    def _ensure_workers(self):
+        with self.lock:
+            if not self.started:
+                for _ in range(PROBE_WORKERS):
+                    threading.Thread(target=self._worker, daemon=True, name="cybwatch-dns").start()
+                self.started = True
+
+    def _worker(self):
+        while True:
+            host, port, deadline, cancelled, done, result = self.jobs.get()
+            try:
+                remaining(deadline, cancelled)
+                result.append(socket.getaddrinfo(host, port, type=socket.SOCK_STREAM,
+                                                 proto=socket.IPPROTO_TCP))
+            except Exception as exc:
+                result.append(exc)
+            finally:
+                done.set()
+                self.jobs.task_done()
+
+    def resolve(self, host, port, deadline, cancelled=None):
+        remaining(deadline, cancelled)
+        self._ensure_workers()
+        done, result = threading.Event(), []
+        try:
+            self.jobs.put_nowait((host, port, deadline, cancelled, done, result))
+        except queue.Full as exc:
+            raise TimeoutError("DNS resolver queue is busy.") from exc
+        # No worker per request; the event wait is interruptible between small
+        # slices to abandon a result promptly when its target is removed.
+        while not done.is_set():
+            done.wait(min(0.1, remaining(deadline, cancelled)))
+        remaining(deadline, cancelled)
+        if isinstance(result[0], Exception):
+            raise result[0]
+        return result[0]
+
+
+RESOLVER = BoundedResolver()
+
+
+def handshake(host, port, context, timeout, cancelled=None):
+    deadline = time.monotonic() + timeout
+    addresses = RESOLVER.resolve(host, port, deadline, cancelled)
+    last_error = None
+    for family, socktype, proto, _, addr in addresses:
+        remaining(deadline, cancelled)
+        try:
+            raw = socket.socket(family, socktype, proto)
+            try:
+                raw.settimeout(remaining(deadline, cancelled))
+                raw.connect(addr)
+            except BaseException:
+                raw.close()
+                raise
+        except OSError as exc:
+            last_error = exc
+            continue
+        # The zone identifier belongs to the local interface only.
+        tls_name = host.split("%", 1)[0] if ":" in host else host
+        with raw:
+            raw.settimeout(remaining(deadline, cancelled))
+            with context.wrap_socket(raw, server_hostname=tls_name) as sock:
+                return sock.getpeercert(binary_form=True), sock.version()
+    raise last_error or OSError("No address available.")
+
+
+def probe(host, port, warn_days, timeout=TIMEOUT, now=None, cancelled=None):
+    """Verify TLS first; fallback only observes metadata on another connection."""
+    deadline = time.monotonic() + timeout
+    verification_error = None
+    def connect(context):
+        budget = remaining(deadline, cancelled)
+        if cancelled is None:
+            return handshake(host, port, context, budget)
+        return handshake(host, port, context, budget, cancelled=cancelled)
+    base = {"checked_at": (now or utcnow()).isoformat(), "trusted": False}
     try:
         try:
-            der, protocol = handshake(host, port, ssl.create_default_context(), timeout)
+            context = ssl.create_default_context()
+            der, protocol = connect(context)
             trusted, trust_error = True, None
         except ssl.SSLCertVerificationError as exc:
-            trusted, trust_error = False, str(exc.verify_message)
+            trusted = False
+            verification_error = bounded_text(str(exc.verify_message), 300)
             inspect = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
             inspect.check_hostname = False
             inspect.verify_mode = ssl.CERT_NONE
-            der, protocol = handshake(host, port, inspect, timeout)
+            der, protocol = connect(inspect)
+            trust_error = ("Verification failed on the first connection: " + verification_error
+                           + ". Metadata observed on a separate unverified connection.")
         cert = x509.load_der_x509_certificate(der)
         start, end = cert.not_valid_before_utc, cert.not_valid_after_utc
-        status, days = classify(start, end, now, trusted, warn_days)
-        return dict(base, status=status, days=days, not_before=start.isoformat(),
-                    expires_at=end.isoformat(), issuer=cert.issuer.rfc4514_string(),
-                    subject=cert.subject.rfc4514_string(), fingerprint=cert.fingerprint(hashes.SHA256()).hex(),
+        checked = now or utcnow()
+        status, days = classify(start, end, checked, trusted, warn_days)
+        return dict(base, checked_at=checked.isoformat(), status=status, days=days,
+                    not_before=start.isoformat(), expires_at=end.isoformat(),
+                    issuer=bounded_text(cert.issuer.rfc4514_string(), MAX_CERT_FIELD),
+                    subject=bounded_text(cert.subject.rfc4514_string(), MAX_CERT_FIELD),
+                    fingerprint=cert.fingerprint(hashes.SHA256()).hex(),
                     protocol=protocol, trusted=trusted, error=trust_error)
     except (OSError, ssl.SSLError, ValueError) as exc:
-        return dict(base, status="unreachable", error=str(exc)[:300])
+        message = bounded_text(str(exc), 300)
+        if verification_error is not None:
+            message = "TLS verification failed: " + verification_error + ". Separate metadata check failed: " + message
+        return dict(base, status="unreachable", error=message)
+
+
+def timestamp(value):
+    if not isinstance(value, str) or len(value) > 64:
+        return False
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).tzinfo is not None
+    except ValueError:
+        return False
+
+
+def validate_result(result):
+    if result is None:
+        return
+    if (not isinstance(result, dict) or not isinstance(result.get("status"), str)
+            or result["status"] not in STATUSES):
+        raise ValueError("Invalid stored certificate result.")
+    for key in ("checked_at", "not_before", "expires_at"):
+        if result.get(key) is not None and not timestamp(result[key]):
+            raise ValueError("Invalid stored certificate timestamp.")
+    if result.get("days") is not None and (type(result["days"]) is not int or abs(result["days"]) > 4000000):
+        raise ValueError("Invalid stored expiry days.")
+    if result.get("trusted") is not None and type(result["trusted"]) is not bool:
+        raise ValueError("Invalid stored trust flag.")
+    if result.get("fingerprint") is not None and (not isinstance(result["fingerprint"], str)
+            or not re.fullmatch(r"[a-f0-9]{64}", result["fingerprint"])):
+        raise ValueError("Invalid stored certificate fingerprint.")
+    for key in ("issuer", "subject", "protocol", "error"):
+        if result.get(key) is not None and (not isinstance(result[key], str) or len(result[key]) > MAX_CERT_FIELD):
+            raise ValueError("Invalid stored certificate text.")
+
+
+def validate_certificate(cert):
+    if cert is None:
+        return
+    if (not isinstance(cert, dict) or not isinstance(cert.get("fingerprint"), str)
+            or not re.fullmatch(r"[a-f0-9]{64}", cert["fingerprint"])
+            or not timestamp(cert.get("expires_at"))
+            or (cert.get("trusted") is not None and type(cert["trusted"]) is not bool)):
+        raise ValueError("Invalid stored previous certificate.")
+
+
+def validate_target(target):
+    if not isinstance(target, dict) or not isinstance(target.get("id"), str) or not re.fullmatch(r"[0-9a-f]{16}", target["id"]):
+        raise ValueError("Invalid stored target ID.")
+    host, port = normalize(target.get("host"), target.get("port"))
+    if host != target["host"] or port != target["port"]:
+        raise ValueError("Stored target uses an ambiguous or non-canonical address.")
+    label = target.get("label")
+    if not isinstance(label, str) or len(label) > 80 or has_control(label):
+        raise ValueError("Invalid stored label.")
+    if type(target.get("warn_days")) is not int or not 1 <= target["warn_days"] <= 365:
+        raise ValueError("Invalid stored warning threshold.")
+    validate_result(target.get("result"))
+    validate_certificate(target.get("last_certificate"))
+
+
+def validate_event(event, targets):
+    if (not isinstance(event, dict) or not isinstance(event.get("target_id"), str)
+            or event["target_id"] not in targets):
+        raise ValueError("Invalid stored event target.")
+    target = targets[event["target_id"]]
+    if (event.get("host"), event.get("port"), event.get("label")) != (target["host"], target["port"], target["label"]):
+        raise ValueError("Invalid stored event endpoint.")
+    if (not isinstance(event.get("id"), str) or not re.fullmatch(r"[a-f0-9]{32}", event["id"])
+            or event.get("kind") not in ("first_check", "status_changed", "certificate_changed")
+            or not timestamp(event.get("checked_at")) or type(event.get("alert")) is not bool
+            or event.get("previous_status") not in tuple(STATUSES) + (None,)):
+        raise ValueError("Invalid stored history event.")
+    validate_result(event)
+    if event["kind"] == "certificate_changed":
+        if not isinstance(event.get("fingerprint"), str):
+            raise ValueError("Missing new certificate fingerprint.")
+        validate_certificate({"fingerprint": event.get("previous_fingerprint"),
+                              "expires_at": event.get("previous_expires_at"),
+                              "trusted": event.get("previous_trusted")})
+        if not timestamp(event.get("expires_at")):
+            raise ValueError("Missing new certificate expiry.")
 
 
 class Store:
     def __init__(self, path):
-        self.path = Path(path)
+        self.path = Path(path).absolute()
         self.lock = threading.RLock()
         self.items = {}
         self.events = []
-        if self.path.exists():
-            saved = json.loads(self.path.read_text(encoding="utf-8"))
-            self.items = {t["id"]: t for t in saved["targets"]}
-            # Older targets.json files have no event history. Retain the last
-            # observed certificate only if it exists; never invent old events.
-            self.events = saved.get("events", [])[-MAX_EVENTS:]
-            for item in self.items.values():
+        self.ensure_directory()
+        if self.path.is_symlink() or self.path.exists():
+            saved = self.read_saved()
+            if not isinstance(saved, dict) or not isinstance(saved.get("targets"), list) or len(saved["targets"]) > MAX_TARGETS:
+                raise ValueError("Invalid stored target list; original file left intact.")
+            events = saved.get("events", [])
+            if not isinstance(events, list) or len(events) > MAX_EVENTS:
+                raise ValueError("Invalid stored history; original file left intact.")
+            endpoints = set()
+            for item in saved["targets"]:
+                validate_target(item)
+                if item["id"] in self.items or (item["host"], item["port"]) in endpoints:
+                    raise ValueError("Duplicate stored target.")
+                endpoints.add((item["host"], item["port"]))
+                self.items[item["id"]] = item
                 if "last_certificate" not in item:
                     item["last_certificate"] = self.certificate(item.get("result") or {})
+            ids = set()
+            for event in events:
+                validate_event(event, self.items)
+                if event["id"] in ids:
+                    raise ValueError("Duplicate stored history ID.")
+                ids.add(event["id"])
+            self.events = events
+
+    def ensure_directory(self):
+        parent = self.path.parent
+        parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if parent.is_symlink() or not parent.is_dir():
+            raise ValueError("Storage directory must be a real private directory.")
+        if os.name == "posix":
+            info = parent.stat()
+            if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+                raise ValueError("Storage directory must be owned by this user and not writable by others.")
+
+    def read_saved(self):
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        if self.path.is_symlink():
+            raise ValueError("Refusing symbolic-link data file.")
+        fd = os.open(self.path, flags)
+        with os.fdopen(fd, "rb") as f:
+            info = os.fstat(f.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_STORE_BYTES:
+                raise ValueError("Storage file must be a regular, bounded JSON file.")
+            if os.name == "posix":
+                if info.st_uid != os.geteuid() or info.st_nlink != 1 or info.st_mode & 0o022:
+                    raise ValueError("Storage file ownership or permissions are unsafe.")
+                os.fchmod(f.fileno(), 0o600)
+            raw = f.read(MAX_STORE_BYTES + 1)
+        if len(raw) > MAX_STORE_BYTES:
+            raise ValueError("Storage file exceeds size limit.")
+        try:
+            def reject_constant(value):
+                raise ValueError("Invalid JSON constant.")
+            return json.loads(raw.decode("utf-8"), parse_constant=reject_constant)
+        except (ValueError, UnicodeError, RecursionError) as exc:
+            raise ValueError("Storage file is invalid JSON; original file left intact.") from exc
 
     def save(self):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        fd = os.open(tmp, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump({"targets": list(self.items.values()), "events": self.events}, f, ensure_ascii=False, indent=2)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, self.path)
-        if os.name == "posix":
-            os.chmod(self.path, 0o600)
+        self.ensure_directory()
+        if self.path.is_symlink():
+            raise ValueError("Refusing symbolic-link data file.")
+        data = json.dumps({"targets": list(self.items.values()), "events": self.events},
+                          ensure_ascii=False, indent=2).encode("utf-8")
+        if len(data) > MAX_STORE_BYTES:
+            raise ValueError("Storage size limit reached.")
+        # mkstemp uses an unpredictable exclusive file, 0600 on POSIX.
+        fd, tmp = tempfile.mkstemp(prefix=".cybwatch-", suffix=".tmp", dir=self.path.parent)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                if os.name == "posix":
+                    os.fchmod(f.fileno(), 0o600)
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, self.path)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+
+    def contains(self, key):
+        with self.lock:
+            return key in self.items
 
     def list(self):
         with self.lock:
@@ -175,7 +443,7 @@ class Store:
             record["previous_trusted"] = previous_cert["trusted"]
         self.events.append(record)
         self.events = self.events[-MAX_EVENTS:]
-        LOG.info("%s:%s %s: %s -> %s", item["host"], item["port"], kind,
+        LOG.info("%r:%s %s: %s -> %s", item["host"], item["port"], kind,
                  previous_status, result["status"])
 
     def add(self, data):
@@ -184,8 +452,8 @@ class Store:
         host, port = normalize(data.get("host"), data.get("port", 443))
         label = data.get("label", "")
         days = data.get("warn_days", 30)
-        if not isinstance(label, str) or len(label) > 80:
-            raise ValueError("Label must be 80 characters or less.")
+        if not isinstance(label, str) or len(label) > 80 or has_control(label):
+            raise ValueError("Label must be 80 characters or less, without control characters.")
         if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 365:
             raise ValueError("Warning threshold must be 1–365 days.")
         key = secrets.token_hex(8)
@@ -197,16 +465,26 @@ class Store:
             target = dict(id=key, host=host, port=port, label=label.strip(),
                           warn_days=days, result=None, last_certificate=None)
             self.items[key] = target
-            self.save()
+            try:
+                self.save()
+            except Exception:
+                del self.items[key]
+                raise
             return dict(target)
 
     def remove(self, key):
         with self.lock:
             if key not in self.items:
                 return False
-            del self.items[key]
+            previous_events = self.events
+            previous_item = self.items.pop(key)
             self.events = [event for event in self.events if event["target_id"] != key]
-            self.save()
+            try:
+                self.save()
+            except Exception:
+                self.items[key] = previous_item
+                self.events = previous_events
+                raise
             return True
 
     def update_result(self, key, result):
@@ -214,6 +492,9 @@ class Store:
             item = self.items.get(key)
             if not item:
                 return
+            validate_result(result)
+            previous_item = dict(item)
+            previous_events = list(self.events)
             previous = (item.get("result") or {}).get("status")
             previous_cert = item.get("last_certificate")
             cert = self.certificate(result)
@@ -226,7 +507,12 @@ class Store:
             item["result"] = result
             if cert:
                 item["last_certificate"] = cert
-            self.save()
+            try:
+                self.save()
+            except Exception:
+                self.items[key] = previous_item
+                self.events = previous_events
+                raise
 
 
 class Monitor:
@@ -234,27 +520,64 @@ class Monitor:
         self.store = store
         self.interval = interval
         self.probe_fn = probe_fn
-        self.pool = ThreadPoolExecutor(max_workers=5)
-        self.lock = threading.Lock()
+        self.condition = threading.Condition()
         self.pending = set()
+        self.jobs = deque()
         self.stop_event = threading.Event()
+        self.workers = [threading.Thread(target=self.worker, daemon=True, name="cybwatch-probe")
+                        for _ in range(PROBE_WORKERS)]
+        for worker in self.workers:
+            worker.start()
 
     def queue(self, key=None):
-        with self.lock:
-            for t in self.store.list():
+        with self.condition:
+            if self.stop_event.is_set():
+                return
+            targets = self.store.list()
+            live = {t["id"] for t in targets}
+            # Remove stale waiting jobs even if the caller changed the store directly.
+            removed = {t["id"] for t in self.jobs if t["id"] not in live}
+            self.jobs = deque(t for t in self.jobs if t["id"] in live)
+            self.pending.difference_update(removed)
+            for t in targets:
                 k = t["id"]
                 if (key is None or k == key) and k not in self.pending:
+                    if len(self.jobs) >= MAX_TARGETS:
+                        break
                     self.pending.add(k)
-                    self.pool.submit(self.run, t)
+                    self.jobs.append(t)
+            self.condition.notify_all()
+
+    def cancel(self, key):
+        with self.condition:
+            if any(t["id"] == key for t in self.jobs):
+                self.jobs = deque(t for t in self.jobs if t["id"] != key)
+                self.pending.discard(key)
+
+    def worker(self):
+        while True:
+            with self.condition:
+                self.condition.wait_for(lambda: self.stop_event.is_set() or self.jobs)
+                if self.stop_event.is_set():
+                    return
+                target = self.jobs.popleft()
+            self.run(target)
 
     def run(self, t):
         try:
-            result = self.probe_fn(t["host"], t["port"], t["warn_days"])
-            self.store.update_result(t["id"], result)
+            if self.stop_event.is_set() or not self.store.contains(t["id"]):
+                return
+            if self.probe_fn is probe:
+                result = probe(t["host"], t["port"], t["warn_days"],
+                               cancelled=lambda: self.stop_event.is_set() or not self.store.contains(t["id"]))
+            else:
+                result = self.probe_fn(t["host"], t["port"], t["warn_days"])
+            if not self.stop_event.is_set():
+                self.store.update_result(t["id"], result)
         except Exception:
             LOG.exception("Probe failed")
         finally:
-            with self.lock:
+            with self.condition:
                 self.pending.discard(t["id"])
 
     def scheduler(self):
@@ -264,13 +587,22 @@ class Monitor:
 
     def close(self):
         self.stop_event.set()
-        self.pool.shutdown(wait=True, cancel_futures=True)
+        with self.condition:
+            self.pending.difference_update(t["id"] for t in self.jobs)
+            self.jobs.clear()
+            self.condition.notify_all()
+        # Running probes have a shared deadline. Daemon workers also ensure a
+        # blocked operating-system DNS or file operation cannot hang process exit.
+        deadline = time.monotonic() + TIMEOUT + 1
+        for worker in self.workers:
+            worker.join(max(0, deadline - time.monotonic()))
 
 
 def csv_safe(value):
-    # Spreadsheet formula injection protection.
-    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@", "\t", "\r", "\n")):
-        return "'" + value
+    if isinstance(value, str):
+        stripped = value.lstrip()
+        if (stripped and has_control(stripped[0])) or (value and has_control(value[0])) or stripped.startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠")):
+            return "'" + value
     return value
 
 
@@ -342,23 +674,82 @@ def demo_probe(host, port, warn_days):
                 error="Simulated untrusted chain" if status=="untrusted" else None)
 
 
+class ThreadingHTTPServer(_ThreadingHTTPServer):
+    """Bound pre-auth connections and their absolute lifetime."""
+    daemon_threads = True
+    block_on_close = False
+    request_queue_size = MAX_HTTP_WORKERS
+
+    def __init__(self, *args, **kwargs):
+        self.slots = threading.BoundedSemaphore(MAX_HTTP_WORKERS)
+        self.container_mode = False
+        super().__init__(*args, **kwargs)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        def expire():
+            try:
+                request.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        timer = threading.Timer(HTTP_DEADLINE, expire)
+        timer.daemon = True
+        timer.start()
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            timer.cancel()
+            self.slots.release()
+
+
 class App(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
-        self.connection.settimeout(20)
+        self.connection.settimeout(HTTP_DEADLINE)
     server_version = "CybWatch"
     sys_version = ""
 
     def local_host(self):
-        # DNS-rebinding defense for the single-user, loopback-only admin panel.
         try:
-            p = urlsplit("//" + self.headers.get("Host", ""))
-            return p.hostname in {"localhost", "127.0.0.1", "::1"} and not p.username and not p.password
+            if not getattr(self.server, "container_mode", False) and not ipaddress.ip_address(self.client_address[0]).is_loopback:
+                return False
+            hosts = self.headers.get_all("Host") or []
+            if len(hosts) != 1:
+                return False
+            host = hosts[0]
+            if has_control(host) or not re.fullmatch(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?", host, re.IGNORECASE):
+                return False
+            parsed = urlsplit("//" + host)
+            return parsed.port is None or 1 <= parsed.port <= 65535
         except ValueError:
             return False
 
     def authorized(self):
-        return self.local_host() and hmac.compare_digest(self.headers.get("X-CybWatch-Token", ""), TOKEN)
+        if not self.local_host():
+            return False
+        origin = self.headers.get("Origin")
+        if origin is not None and origin.lower() != "http://" + self.headers["Host"].lower():
+            return False
+        site = self.headers.get("Sec-Fetch-Site")
+        if site is not None and site not in {"same-origin", "none"}:
+            return False
+        tokens = self.headers.get_all("X-CybWatch-Token") or []
+        return (len(tokens) == 1 and re.fullmatch(r"[A-Za-z0-9_-]{43}", tokens[0]) is not None
+                and hmac.compare_digest(tokens[0], TOKEN))
+
+    def route(self):
+        if not self.path.startswith("/") or self.path.startswith("//") or has_control(self.path):
+            raise ValueError("Invalid request path.")
+        return self.path.split("?", 1)[0]
 
     def send_data(self, code, body, mime, extra=None):
         if isinstance(body, str):
@@ -381,14 +772,20 @@ class App(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local_host():
             return self.json(403, {"error": "Use localhost."})
-        path = urlsplit(self.path).path
+        try:
+            path = self.route()
+        except ValueError:
+            return self.json(400, {"error": "Invalid request path."})
         if path == "/":
-            return self.send_data(200, (WEB / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", TOKEN), "text/html; charset=utf-8")
+            return self.send_data(200, (WEB / "index.html").read_text(encoding="utf-8"), "text/html; charset=utf-8")
         if path in {"/style.css", "/app.js"}:
             mime = "text/css" if path.endswith(".css") else "application/javascript"
             return self.send_data(200, (WEB / path[1:]).read_bytes(), mime)
+        if path.startswith("/api/") and not self.authorized():
+            return self.json(403, {"error": "Valid local session required."})
         if path == "/api/targets":
-            return self.json(200, {**self.server.store.snapshot(), "interval": self.server.monitor.interval, "demo": getattr(self.server, "demo", False)})
+            return self.json(200, {**self.server.store.snapshot(), "version": VERSION,
+                                   "interval": self.server.monitor.interval, "demo": getattr(self.server, "demo", False)})
         if path == "/api/history/export":
             return self.send_data(200, "\ufeff" + events_csv(self.server.store.snapshot()["events"]),
                                   "text/csv; charset=utf-8",
@@ -402,9 +799,12 @@ class App(BaseHTTPRequestHandler):
         if not self.authorized():
             return self.json(403, {"error": "Invalid session or host."})
         try:
-            path = urlsplit(self.path).path
+            path = self.route()
             if path == "/api/targets":
-                length = int(self.headers.get("Content-Length", "0"))
+                lengths = self.headers.get_all("Content-Length") or []
+                if len(lengths) != 1 or self.headers.get("Transfer-Encoding") is not None:
+                    raise ValueError("Invalid request framing.")
+                length = int(lengths[0])
                 if not 1 <= length <= 4096:
                     raise ValueError("Invalid request size.")
                 data = json.loads(self.rfile.read(length))
@@ -428,15 +828,25 @@ class App(BaseHTTPRequestHandler):
                 self.server.monitor.queue(key)
                 return self.json(202, {"ok": True})
             return self.json(404, {"error": "Not found."})
-        except (ValueError, UnicodeError) as exc:
-            return self.json(400, {"error": str(exc)})
+        except (ValueError, UnicodeError, RecursionError) as exc:
+            return self.json(400, {"error": bounded_text(str(exc), 300)})
+        except OSError:
+            return self.json(503, {"error": "Could not save local storage."})
 
     def do_DELETE(self):
         if not self.authorized():
             return self.json(403, {"error": "Invalid session or host."})
-        match = re.fullmatch(r"/api/targets/([0-9a-f]{16})", urlsplit(self.path).path)
-        if match and self.server.store.remove(match.group(1)):
-            return self.json(200, {"ok": True})
+        try:
+            path = self.route()
+        except ValueError:
+            return self.json(400, {"error": "Invalid request path."})
+        match = re.fullmatch(r"/api/targets/([0-9a-f]{16})", path)
+        try:
+            if match and self.server.store.remove(match.group(1)):
+                self.server.monitor.cancel(match.group(1))
+                return self.json(200, {"ok": True})
+        except (OSError, ValueError):
+            return self.json(503, {"error": "Could not save local storage."})
         return self.json(404, {"error": "Target not found."})
 
     def log_message(self, fmt, *args):
@@ -446,7 +856,10 @@ class App(BaseHTTPRequestHandler):
 def main(argv=None, *, open_browser=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bind", default="127.0.0.1", choices=["127.0.0.1", "0.0.0.0"],
-                        help="Use 0.0.0.0 only inside an isolated container with a loopback port mapping.")
+                        help="Use 0.0.0.0 only with --container-mode and a host loopback port mapping.")
+    parser.add_argument("--container-mode", action="store_true",
+                        help="Explicit Docker networking mode; keep published port on host loopback.")
+    parser.add_argument("--version", action="version", version=VERSION)
     parser.add_argument("--port", type=int, default=8787)
     parser.add_argument("--interval", type=int, default=900, help="Check interval in seconds (minimum 60).")
     parser.add_argument("--data", default="data/targets.json")
@@ -454,20 +867,33 @@ def main(argv=None, *, open_browser=False):
     args = parser.parse_args(argv)
     if args.interval < 60:
         parser.error("--interval must be at least 60")
+    if (args.bind == "0.0.0.0") != args.container_mode:
+        parser.error("Non-loopback bind requires explicit --container-mode; do not expose the dashboard.")
+    if not 0 <= args.port <= 65535:
+        parser.error("Port must be 0–65535.")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     demo_dir = tempfile.TemporaryDirectory() if args.demo else None
-    store = Store(Path(demo_dir.name)/"demo.json" if demo_dir else args.data)
+    try:
+        store = Store(Path(demo_dir.name)/"demo.json" if demo_dir else args.data)
+    except (ValueError, OSError) as exc:
+        if demo_dir:
+            demo_dir.cleanup()
+        parser.error(f"Cannot open local storage: {exc}")
     if args.demo:
         demo_data(store)
     monitor = Monitor(store, args.interval, demo_probe if args.demo else probe)
     server = ThreadingHTTPServer((args.bind, args.port), App)
     server.store, server.monitor, server.demo = store, monitor, args.demo
+    server.container_mode = args.container_mode
     thread = threading.Thread(target=monitor.scheduler, daemon=True)
     thread.start()
-    LOG.info("Dashboard: http://127.0.0.1:%d", server.server_port)
+    # Fragment is never sent as an HTTP URL. The browser sends the session
+    # key only in authenticated same-origin API request headers.
+    session_url = f"http://127.0.0.1:{server.server_port}/#session={TOKEN}"
+    print("Private local dashboard link (do not share): " + session_url, flush=True)
     if open_browser:
         import webbrowser
-        threading.Thread(target=webbrowser.open, args=(f"http://127.0.0.1:{server.server_port}",), daemon=True).start()
+        threading.Thread(target=webbrowser.open, args=(session_url,), daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
