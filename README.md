@@ -22,6 +22,12 @@ CybWatch watches explicitly configured TLS endpoints, distinguishes certificate 
 - English and Russian interfaces, mobile-friendly layout.
 - Local JSON storage, bounded five-worker checks, duplicate-target protection.
 
+## Try it in 60 seconds
+
+Download [demo.html](demo.html) (use GitHub’s download button) and open it locally in a modern browser. It is a stand-alone simulated dashboard with fictional .test targets and no network connections. Nothing is monitored in this preview.
+
+For the real monitor on Windows, run `start-windows.cmd`; on Linux/macOS, run `sh start.sh`. The launcher installs dependencies into a local virtual environment if needed (first run requires internet). Open http://localhost:8787. For an isolated server-side demo, run `python cybwatch.py --demo`.
+
 ## Quick start
 
 ### Python (3.10+)
@@ -74,7 +80,7 @@ The dashboard uses host checks, a per-process token for mutations, and a restric
 python -m unittest discover -s tests -v
 node --check web/app.js
 ```
-Tests cover input validation, status classification, persistence, CSV safety, certificate trust handling, API authorization, and a real local TLS handshake. The dashboard is designed for desktop and mobile; browser end-to-end testing and Docker runtime testing remain pending.
+Tests cover input validation, status classification, persistence, CSV safety, certificate trust handling, API authorization, and a real local TLS handshake. The dashboard includes a Playwright end-to-end test in CI which exercises the table, filters, language controls, add/remove operations, CSV export and offline demo. Docker runtime validation remains pending.
 
 ## Roadmap
 

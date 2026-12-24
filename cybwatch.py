@@ -14,8 +14,9 @@ import secrets
 import socket
 import ssl
 import threading
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -123,7 +124,8 @@ class Store:
     def save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
-        with open(tmp, "w", encoding="utf-8") as f:
+        fd = os.open(tmp, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump({"targets": list(self.items.values())}, f, ensure_ascii=False, indent=2)
             f.flush()
             os.fsync(f.fileno())
@@ -232,7 +234,36 @@ def report_csv(targets):
     return buf.getvalue()
 
 
+def demo_data(store):
+    """Populate only reserved .test hosts; no actual certificate is represented."""
+    rows = [("api.example.test", "Example API", 92, "healthy"),
+            ("portal.example.test", "Example portal", 14, "warning"),
+            ("vpn.example.test", "Example VPN", -3, "expired"),
+            ("internal.example.test", "Example local CA", 118, "untrusted")]
+    now = utcnow()
+    for host, label, days, status in rows:
+        t = store.add({"host": host, "label": label})
+        store.update_result(t["id"], dict(status=status, days=days, checked_at=now.isoformat(),
+            expires_at=(now + timedelta(days=days)).isoformat(), trusted=status in {"healthy","warning"},
+            issuer="CN=Synthetic Example CA", error="Simulated untrusted chain" if status=="untrusted" else None))
+
+
+def demo_probe(host, port, warn_days):
+    """No network access; all checks in demo mode are synthetic."""
+    cases = {"api.example.test": 92, "portal.example.test": 14, "vpn.example.test": -3, "internal.example.test": 118}
+    days = cases.get(host, 60)
+    now = utcnow(); end=now+timedelta(days=days)
+    trusted = host not in {"internal.example.test","vpn.example.test"}
+    status, days = classify(now-timedelta(days=365), end, now, trusted, warn_days)
+    return dict(status=status, days=days, trusted=trusted, checked_at=now.isoformat(),
+                expires_at=end.isoformat(), issuer="CN=Synthetic Example CA",
+                error="Simulated untrusted chain" if status=="untrusted" else None)
+
+
 class App(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(20)
     server_version = "CybWatch"
     sys_version = ""
 
@@ -275,10 +306,10 @@ class App(BaseHTTPRequestHandler):
             mime = "text/css" if path.endswith(".css") else "application/javascript"
             return self.send_data(200, (WEB / path[1:]).read_bytes(), mime)
         if path == "/api/targets":
-            return self.json(200, {"targets": self.server.store.list(), "interval": self.server.monitor.interval})
+            return self.json(200, {"targets": self.server.store.list(), "interval": self.server.monitor.interval, "demo": getattr(self.server, "demo", False)})
         if path == "/api/export":
             return self.send_data(200, "\ufeff" + report_csv(self.server.store.list()), "text/csv; charset=utf-8",
-                                  {"Content-Disposition": 'attachment; filename="cybwatch.csv"'})
+                                  {"Content-Disposition": 'attachment; filename="cybwatch-DEMO.csv"' if getattr(self.server, "demo", False) else 'attachment; filename="cybwatch.csv"'})
         return self.json(404, {"error": "Not found."})
 
     def do_POST(self):
@@ -290,7 +321,14 @@ class App(BaseHTTPRequestHandler):
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 1 <= length <= 4096:
                     raise ValueError("Invalid request size.")
-                target = self.server.store.add(json.loads(self.rfile.read(length)))
+                data = json.loads(self.rfile.read(length))
+                if getattr(self.server, "demo", False):
+                    if not isinstance(data, dict):
+                        raise ValueError("Expected an object.")
+                    host, _ = normalize(data.get("host"), data.get("port",443))
+                    if not host.endswith(".test"):
+                        raise ValueError("Demo mode accepts only synthetic .test hostnames.")
+                target = self.server.store.add(data)
                 self.server.monitor.queue(target["id"])
                 return self.json(201, target)
             if path == "/api/check":
@@ -326,14 +364,18 @@ def main():
     parser.add_argument("--port", type=int, default=8787)
     parser.add_argument("--interval", type=int, default=900, help="Check interval in seconds (minimum 60).")
     parser.add_argument("--data", default="data/targets.json")
+    parser.add_argument("--demo", action="store_true", help="Isolated simulated demo, no TLS connections or persistent changes.")
     args = parser.parse_args()
     if args.interval < 60:
         parser.error("--interval must be at least 60")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    store = Store(args.data)
-    monitor = Monitor(store, args.interval)
+    demo_dir = tempfile.TemporaryDirectory() if args.demo else None
+    store = Store(Path(demo_dir.name)/"demo.json" if demo_dir else args.data)
+    if args.demo:
+        demo_data(store)
+    monitor = Monitor(store, args.interval, demo_probe if args.demo else probe)
     server = ThreadingHTTPServer((args.bind, args.port), App)
-    server.store, server.monitor = store, monitor
+    server.store, server.monitor, server.demo = store, monitor, args.demo
     thread = threading.Thread(target=monitor.scheduler, daemon=True)
     thread.start()
     LOG.info("Dashboard: http://localhost:%d", args.port)
@@ -344,6 +386,8 @@ def main():
     finally:
         server.server_close()
         monitor.close()
+        if demo_dir:
+            demo_dir.cleanup()
 
 
 if __name__ == "__main__":

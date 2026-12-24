@@ -5,3 +5,4 @@ data/
 .env
 *.tmp
 .pytest_cache/
+screenshots/
