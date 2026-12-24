@@ -8,6 +8,8 @@ A lightweight, privacy-first TLS certificate monitor for system administrators a
 
 [English](README.md) · [Русский](README.ru.md)
 
+[![Tests](https://github.com/CybSpark/CybWatch/actions/workflows/tests.yml/badge.svg)](https://github.com/CybSpark/CybWatch/actions)
+
 </div>
 
 CybWatch watches explicitly configured TLS endpoints, distinguishes certificate expiry from trust failures, and presents the results in a single local dashboard. No account, telemetry, database server or Grafana stack required.
@@ -27,6 +29,14 @@ CybWatch watches explicitly configured TLS endpoints, distinguishes certificate 
 Download [demo.html](demo.html) (use GitHub’s download button) and open it locally in a modern browser. It is a stand-alone simulated dashboard with fictional .test targets and no network connections. Nothing is monitored in this preview.
 
 For the real monitor on Windows, run `start-windows.cmd`; on Linux/macOS, run `sh start.sh`. The launcher installs dependencies into a local virtual environment if needed (first run requires internet). Open http://localhost:8787. For an isolated server-side demo, run `python cybwatch.py --demo`.
+
+## Screenshots
+
+Actual screenshots from the automated Chromium browser test using **synthetic demo data**.
+
+![CybWatch desktop dashboard](docs/cybwatch-desktop.webp)
+
+[Mobile layout (Russian)](docs/cybwatch-mobile.webp)
 
 ## Quick start
 
