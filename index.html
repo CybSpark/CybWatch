@@ -302,6 +302,22 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 12px; color: 
 
 /* Session gate is separate from the protected workbench. */
 .session-panel{margin-top:24px;padding-bottom:16px;max-width:680px}.session-panel form{display:flex;align-items:end;gap:12px;padding:12px 20px;flex-wrap:wrap}.session-panel form label{flex:1;min-width:180px}.session-panel input{width:100%}.session-panel #sessionMessage{padding:0 20px;color:var(--error,#B42318);font-size:13px;overflow-wrap:anywhere}
+
+/* Target configuration and history controls remain secondary to the check. */
+.config-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;min-width:0}
+.config-note{padding:0 18px 12px;color:var(--muted);font-size:12px}
+.table-actions{flex-wrap:wrap}
+.table-actions button:disabled{opacity:.5;cursor:not-allowed}
+.table-actions button:disabled:hover{background:var(--panel);border-color:var(--border)}
+.history-filters{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap;min-width:0}
+.history-filters select{width:auto;min-width:0;max-width:230px;flex:0 1 auto}
+#eventTarget{max-width:230px}
+@media(max-width:740px){
+ .config-actions,.history-filters{justify-content:flex-start;width:100%}
+ .config-actions .ghost{flex:1 1 auto}
+ .history-filters select,#eventTarget{width:100%;max-width:100%;flex:1 1 100%}
+ .config-note{padding-inline:12px}
+}
 </style>
 
 </head>
@@ -327,13 +343,22 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 12px; color: 
   <button id="refresh" class="primary" data-i="checkAll">Check all</button>
 </section>
 <section class="metrics" aria-label="Certificate summary" data-i-label="summary">
-<div class="metric"><div class="metric-label" data-i="total">Total targets</div><strong id="total">0</strong><small data-i="tracked">Endpoints tracked</small></div>
+<div class="metric"><div class="metric-label" data-i="total">Total targets</div><strong id="total">0</strong><small><span data-i="tracked">Endpoints tracked</span> · <span id="pausedCount">Paused: 0</span></small></div>
 <div class="metric good"><div class="metric-label" data-i="healthy">Healthy</div><strong id="healthy">0</strong><small data-i="verified">Valid and trusted</small></div>
 <div class="metric warn"><div class="metric-label" data-i="warning">Expiring soon</div><strong id="warning">0</strong><small data-i="threshold">Within alert threshold</small></div>
 <div class="metric bad"><div class="metric-label" data-i="issues">Needs attention</div><strong id="issues">0</strong><small data-i="issuesSub">Expiry, trust or connection</small></div>
 </section>
 <section class="panel">
-<div class="panel-head"><div><h2 data-i="targets">Monitored endpoints</h2><p id="sync" aria-live="polite"></p></div><a class="ghost" href="/api/export" data-i="export">↓ Export CSV</a></div>
+<div class="panel-head">
+  <div><h2 data-i="targets">Monitored endpoints</h2><p id="sync" aria-live="polite"></p></div>
+  <div class="config-actions">
+    <a class="ghost" href="/api/export" data-i="export">↓ Export CSV</a>
+    <a class="ghost" href="/api/targets/export" data-i="configExport">↓ Targets JSON</a>
+    <button id="importTargets" class="ghost" type="button" data-i="configImport">Import JSON</button>
+    <input id="importFile" type="file" accept=".json,application/json" hidden>
+  </div>
+</div>
+<p id="offlineImportNote" class="config-note" data-i="offlineImport" hidden>JSON import requires the running app; this offline preview never reads local files.</p>
 <form id="addForm">
 <label><span data-i="host">Hostname / IP</span><input id="host" required placeholder="example.com" maxlength="253"></label>
 <label><span data-i="port">Port</span><input id="port" type="number" min="1" max="65535" value="443" required></label>
@@ -342,24 +367,29 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 12px; color: 
 <button class="primary" type="submit" data-i="add">+ Add target</button>
 </form>
 <div id="message" role="status" aria-live="polite"></div>
-<div class="filters"><input id="search" type="search" placeholder="Search endpoints" aria-label="Search endpoints" data-i-label="search"><select id="filter" aria-label="Filter by status" data-i-label="statusFilter"><option value="all" data-i="all">All statuses</option><option value="healthy" data-i="healthy">Healthy</option><option value="warning" data-i="warning">Expiring soon</option><option value="issues" data-i="issues">Needs attention</option><option value="pending" data-i="pending">Pending</option></select></div>
+<div class="filters"><input id="search" type="search" placeholder="Search endpoints" aria-label="Search endpoints" data-i-label="search"><select id="filter" aria-label="Filter by status" data-i-label="statusFilter"><option value="all" data-i="all">All statuses</option><option value="healthy" data-i="healthy">Healthy</option><option value="warning" data-i="warning">Expiring soon</option><option value="issues" data-i="issues">Needs attention</option><option value="pending" data-i="pending">Pending</option><option value="paused" data-i="paused">Paused</option></select></div>
 <div class="table-wrap"><table aria-label="Monitored endpoints" data-i-label="targets"><thead><tr><th scope="col" data-i="endpoint">Endpoint</th><th scope="col" data-i="status">Status</th><th scope="col" data-i="remaining">Days left</th><th scope="col" data-i="expiry">Expiry UTC</th><th scope="col" data-i="trust">Trust</th><th scope="col" data-i="actions">Actions</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div id="empty" class="empty"><h3 data-i="empty">No endpoints yet</h3><p data-i="emptySub">Add a hostname to begin checking its TLS certificate.</p></div>
 </section>
 <section class="panel event-panel" aria-label="Certificate history" data-i-label="history">
 <div class="panel-head"><div><h2 data-i="history">Certificate history &amp; alerts</h2><p data-i="historyIntro">Events are saved locally while the monitor is running, even if this tab is closed.</p></div><a class="ghost" href="/api/history/export" data-i="historyExport">↓ History CSV</a></div>
-<div class="event-controls"><div class="event-chips"><strong id="eventTotal">0</strong><span data-i="eventsSaved">events saved</span><strong id="alertTotal" class="alert-number">0</strong><span data-i="alertsSaved">alerts</span></div><select id="eventFilter" aria-label="History filter" data-i-label="historyFilter"><option value="all" data-i="allEvents">All events</option><option value="alerts" data-i="onlyAlerts">Alerts only</option><option value="certificate_changed" data-i="onlyChanges">Certificate changes</option></select></div>
+<div class="event-controls"><div class="event-chips"><strong id="eventTotal">0</strong><span data-i="eventsSaved">events saved</span><strong id="alertTotal" class="alert-number">0</strong><span data-i="alertsSaved">alerts</span></div><div class="history-filters">
+  <select id="eventTarget" aria-label="History target" data-i-label="historyTarget"><option value="all" data-i="allTargets">All targets</option></select>
+  <select id="eventWindow" aria-label="History period" data-i-label="historyPeriod"><option value="all" data-i="allDates">Any date</option><option value="day" data-i="lastDay">Last 24 hours</option><option value="week" data-i="lastWeek">Last 7 days</option><option value="month" data-i="lastMonth">Last 30 days</option></select>
+  <select id="eventFilter" aria-label="History filter" data-i-label="historyFilter"><option value="all" data-i="allEvents">All events</option><option value="alerts" data-i="onlyAlerts">Alerts only</option><option value="certificate_changed" data-i="onlyChanges">Certificate changes</option></select>
+</div></div>
 <div id="eventRows"></div>
 <div id="eventEmpty" class="empty"><h3 data-i="historyEmpty">No matching events yet</h3><p data-i="historyEmptySub">The first result, status changes and certificate fingerprint changes appear here.</p></div>
 <div class="event-footer"><span id="eventCount"></span><button id="showMore" class="ghost" data-i="moreEvents" hidden>Show more</button></div>
 </section>
 <section class="info"><div><strong data-i="principle">Inspect, don't bypass.</strong> <span data-i="principleSub">CybWatch separates certificate expiry from chain and hostname verification. An untrusted certificate is never marked healthy.</span></div></section>
-<footer><span>CybWatch 0.3.2</span><span data-i="private">Local storage; DNS and TLS reveal endpoint names to network peers.</span><span data-i="footer">Read-only TLS checks. No telemetry.</span></footer>
+<footer><span>CybWatch 0.3.3</span><span data-i="private">Local storage; DNS and TLS reveal endpoint names to network peers.</span><span data-i="footer">Read-only TLS checks. No telemetry.</span></footer>
 </div>
 </main></div>
 <script>"use strict";
 const $ = id => document.getElementById(id);
 const offlineDemo = document.querySelector('meta[name="cybwatch-offline-demo"]').content === "true";
+const MAX_CONFIG_BYTES = 128 * 1024;
 const SESSION_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 let token = "";
 function consumeSessionLink() {
@@ -385,10 +415,28 @@ Object.assign(en,{history:"Certificate history & alerts",historyIntro:"Events ar
 Object.assign(ru,{history:"История сертификатов и оповещения",historyIntro:"События сохраняются локально, пока монитор работает, даже при закрытой вкладке.",historyExport:"↓ История CSV",eventsSaved:"событий",alertsSaved:"оповещений",allEvents:"Все события",onlyAlerts:"Только оповещения",onlyChanges:"Изменения сертификатов",historyEmpty:"Пока нет подходящих событий",historyEmptySub:"Здесь появятся первые результаты, изменения статуса и отпечатков сертификатов.",moreEvents:"Показать ещё",first_check:"Первая проверка",status_changed:"Изменение статуса",certificate_changed:"Изменение сертификата",alert:"Внимание",eventInfo:"Событие",eventLimit:"Хранятся последние 500 событий",showing:"Показано",of:"из",certificateObserved:"Получен недоверенный сертификат",certificateVerified:"Получен доверенный сертификат",fingerprint:"SHA-256",previous:"Было",newValue:"Стало",additionalEvents:"новых событий; см. локальный журнал"});
 Object.assign(en,{sessionTitle:"Open your local session",sessionHelp:"Open the private dashboard link shown in the CybWatch console, or enter its session key. Do not share the link or key.",sessionKey:"Session key",sessionOpen:"Open session",sessionError:"Invalid or expired session key. Use the link from the running CybWatch console."});
 Object.assign(ru,{sessionTitle:"Открыть локальную сессию",sessionHelp:"Откройте частную ссылку, указанную в консоли запущенного CybWatch, или введите ключ сессии. Не передавайте ссылку и ключ другим.",sessionKey:"Ключ сессии",sessionOpen:"Открыть сессию",sessionError:"Ключ сессии недействителен или устарел. Используйте ссылку из консоли запущенного CybWatch."});
-let targets=[],events=[],seenEvents=new Set(),ready=false,notifications=false,interval=900,lastSync=null,loading=false,eventLimit=20;
+Object.assign(en,{
+ paused:"Paused",pause:"Pause",resume:"Resume",pausedDone:"Target paused.",resumedDone:"Target resumed. Checking…",lastObserved:"Last observed",noLast:"No previous check",awaitingRefresh:"Awaiting fresh check",
+ configExport:"↓ Targets JSON",configImport:"Import JSON",offlineImport:"JSON import requires the running app; this offline preview never reads local files.",
+ importConfirm:"Merge this target configuration? Active new targets will be checked. Import only authorized endpoints; existing duplicates stay unchanged.",
+ importSize:"Select a nonempty JSON file up to 128 KiB.",imported:"Added",duplicatesSkipped:"existing duplicates skipped",
+ allTargets:"All targets",historyTarget:"History target",historyPeriod:"History period",allDates:"Any date",lastDay:"Last 24 hours",lastWeek:"Last 7 days",lastMonth:"Last 30 days"
+});
+Object.assign(ru,{
+ paused:"На паузе",pause:"Пауза",resume:"Возобновить",pausedDone:"Мониторинг адреса приостановлен.",resumedDone:"Мониторинг возобновлён. Проверяем…",lastObserved:"Последняя проверка",noLast:"Проверок ещё не было",awaitingRefresh:"Ожидается новая проверка",
+ configExport:"↓ Адреса JSON",configImport:"Импорт JSON",offlineImport:"Импорт JSON доступен в запущенной программе; автономное демо не читает локальные файлы.",
+ importConfirm:"Добавить адреса из этого JSON? Новые активные адреса будут проверены. Импортируйте только разрешённые для мониторинга адреса; существующие дубликаты не изменятся.",
+ importSize:"Выберите непустой JSON-файл до 128 КиБ.",imported:"Добавлено",duplicatesSkipped:"существующих дубликатов пропущено",
+ allTargets:"Все адреса",historyTarget:"Адрес в истории",historyPeriod:"Период истории",allDates:"За всё время",lastDay:"Последние 24 часа",lastWeek:"Последние 7 дней",lastMonth:"Последние 30 дней"
+});
+en.historyIntro+=" History CSV contains all retained events.";
+ru.historyIntro+=" CSV содержит все сохранённые события.";
+en.checkAll="Check active targets";ru.checkAll="Проверить активные";
+let targets=[],events=[],seenEvents=new Set(),ready=false,notifications=false,interval=900,lastSync=null,loading=false,eventLimit=20,historyTargetSignature="";
 const tr=k=>(language==="ru"?ru:en)[k]||k;
-const issue=s=>!["healthy","warning","pending"].includes(s);
-const status=t=>t.result?.status||"pending";
+const issue=s=>!["healthy","warning","pending","paused"].includes(s);
+const status=t=>t.paused?"paused":(t.awaiting_refresh?"pending":(t.result?.status||"pending"));
+const endpointText=t=>(t.host.includes(":")?"["+t.host+"]":t.host)+":"+t.port;
 function translate(){document.documentElement.lang=language;document.querySelectorAll("[data-i]").forEach(el=>{el.textContent=tr(el.dataset.i)});document.querySelectorAll("[data-i-label]").forEach(el=>{el.setAttribute("aria-label",tr(el.dataset.iLabel))});$("lang").setAttribute("aria-label",tr("changeLanguage"));$("lang").textContent=language==="en"?"RU":"EN";$("search").placeholder=tr("search");render()}
 function notifyText(s,error=false){$("message").textContent=s;$("message").classList.toggle("error",error)}
 
@@ -397,8 +445,9 @@ const demoRows = [
  ["portal.example.test","Example portal",14,"warning"],
  ["vpn.example.test","Example VPN",-3,"expired"],
  ["internal.example.test","Example local CA",118,"untrusted"]
-].map(([host,label,days,status],index)=>({id:"demo"+index,host,label,port:443,warn_days:30,result:{status,days,trusted:status==="healthy"||status==="warning",issuer:"CN=Synthetic Example CA",checked_at:new Date().toISOString(),expires_at:new Date(Date.now()+days*86400000).toISOString(),error:status==="untrusted"?"Simulated untrusted chain":null}}));
+].map(([host,label,days,status],index)=>({id:"demo"+index,host,label,port:443,warn_days:30,paused:false,awaiting_refresh:false,result:{status,days,trusted:status==="healthy"||status==="warning",issuer:"CN=Synthetic Example CA",checked_at:new Date().toISOString(),expires_at:new Date(Date.now()+days*86400000).toISOString(),error:status==="untrusted"?"Simulated untrusted chain":null}}));
 let demoCounter=4,eventCounter=0;
+const demoRefresh=new Map();
 const fingerprint=character=>character.repeat(64);
 const event=(target,kind,previous_status,extra={})=>({id:"event"+(++eventCounter),target_id:target.id,host:target.host,label:target.label,port:target.port,kind,previous_status,checked_at:target.result.checked_at,status:target.result.status,alert:kind!=="certificate_changed"&&target.result.status!=="healthy",days:target.result.days,trusted:target.result.trusted,expires_at:target.result.expires_at,...extra});
 const demoEvents=demoRows.map(target=>event(target,"first_check",null));
@@ -406,15 +455,31 @@ demoEvents.push(event(demoRows[1],"status_changed","healthy"));
 demoEvents.push(event(demoRows[2],"status_changed","warning"));
 demoEvents.push(event(demoRows[0],"certificate_changed","warning",{previous_fingerprint:fingerprint("1"),fingerprint:fingerprint("2"),previous_expires_at:new Date(Date.now()+2*86400000).toISOString(),previous_trusted:true}));
 async function api(url, method="GET", body){
- if(method==="GET")return {targets:JSON.parse(JSON.stringify(demoRows)),events:JSON.parse(JSON.stringify(demoEvents)),interval:900,demo:true,version:"0.3.2"};
+ if(method==="GET")return {targets:JSON.parse(JSON.stringify(demoRows)),events:JSON.parse(JSON.stringify(demoEvents)),interval:900,demo:true,version:"0.3.3"};
  if(method==="POST"&&url==="/api/targets"){
-  const host=String(body.host).toLowerCase().trim();
-  if(!/^[a-z0-9][a-z0-9.-]*\.test$/.test(host))throw Error("Offline demo: use a fictional .test hostname");
+  const rawHost=typeof body.host==="string"?body.host.toLowerCase().trim():"";
+  const host=rawHost.endsWith(".")?rawHost.slice(0,-1):rawHost;
+  if(host.length>253||!host.endsWith(".test")||host.split(".").some(label=>!(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))))throw Error("Offline demo: use a fictional .test hostname");
   if(demoRows.some(r=>r.host===host&&r.port===body.port))throw Error("Target already exists.");
-  const item={id:"demo"+(++demoCounter),host,label:body.label,port:body.port,warn_days:body.warn_days,result:{status:body.warn_days>=60?"warning":"healthy",days:60,trusted:true,issuer:"CN=Synthetic Example CA",checked_at:new Date().toISOString(),expires_at:new Date(Date.now()+60*86400000).toISOString()}};
+  if(demoRows.length>=100)throw Error("Limit of 100 targets reached.");
+  if(!Number.isInteger(body.port)||body.port<1||body.port>65535||!Number.isInteger(body.warn_days)||body.warn_days<1||body.warn_days>365||typeof body.label!=="string"||body.label.length>80||/[\u0000-\u001f\u007f-\u009f]/.test(body.label))throw Error("Invalid target configuration.");
+  const item={id:"demo"+(++demoCounter),host,label:body.label,port:body.port,warn_days:body.warn_days,paused:false,awaiting_refresh:false,result:{status:body.warn_days>=60?"warning":"healthy",days:60,trusted:true,issuer:"CN=Synthetic Example CA",checked_at:new Date().toISOString(),expires_at:new Date(Date.now()+60*86400000).toISOString()}};
   demoRows.push(item);demoEvents.push(event(item,"first_check",null));while(demoEvents.length>500)demoEvents.shift();return item;
  }
- if(method==="DELETE"){const id=url.split("/").pop(),i=demoRows.findIndex(x=>x.id===id);if(i>=0){demoRows.splice(i,1);for(let n=demoEvents.length-1;n>=0;n--)if(demoEvents[n].target_id===id)demoEvents.splice(n,1);}}
+ if(method==="POST"&&/^\/api\/targets\/demo[0-9]+\/(pause|resume)$/.test(url)){
+  const entry=url.split("/"),target=demoRows.find(r=>r.id===entry[3]);if(!target)throw Error("Target not found.");
+  target.paused=entry[4]==="pause";
+  target.awaiting_refresh=!target.paused;
+  const revision=(demoRefresh.get(target.id)||0)+1;demoRefresh.set(target.id,revision);
+  if(!target.paused)setTimeout(()=>{
+    if(demoRows.includes(target)&&!target.paused&&demoRefresh.get(target.id)===revision){
+      target.result={...target.result,checked_at:new Date().toISOString()};
+      target.awaiting_refresh=false;
+    }
+  },300);
+  return {ok:true,paused:target.paused};
+ }
+ if(method==="DELETE"){const id=url.split("/").pop(),i=demoRows.findIndex(x=>x.id===id);if(i>=0){demoRows.splice(i,1);demoRefresh.delete(id);for(let n=demoEvents.length-1;n>=0;n--)if(demoEvents[n].target_id===id)demoEvents.splice(n,1);}}
  return {ok:true};
 }
 const exportLink=document.querySelector('[data-i="export"]');
@@ -425,7 +490,7 @@ function demoDownload(rows,filename){
 }
 exportLink.addEventListener("click",event=>{
  event.preventDefault();
- const rows=[["demo","label","host","port","status","days","expiry_utc"],...demoRows.map(r=>[true,r.label,r.host,r.port,r.result.status,r.result.days,r.result.expires_at])];
+ const rows=[["demo","label","host","port","status","days","expiry_utc","last_status"],...demoRows.map(r=>[true,r.label,r.host,r.port,r.paused?"paused":(r.awaiting_refresh?"pending":r.result.status),r.result.days,r.result.expires_at,r.result.status])];
  demoDownload(rows,"cybwatch-DEMO.csv");
 });
 const historyLink=document.querySelector('[data-i="historyExport"]');
@@ -435,11 +500,35 @@ historyLink.addEventListener("click",event=>{
  const fields=["checked_at","label","host","port","kind","alert","previous_status","status","days","trusted","expires_at","fingerprint","previous_fingerprint","previous_expires_at","previous_trusted"];
  demoDownload([["demo",...fields],...demoEvents.map(e=>[true,...fields.map(k=>e[k])])],"cybwatch-history-DEMO.csv");
 });
+const configLink=document.querySelector('[data-i="configExport"]');
+configLink.href="#";
+configLink.addEventListener("click",event=>{
+ event.preventDefault();
+ const targets=demoRows.map(({host,port,label,warn_days,paused})=>({host,port,label,warn_days,paused}));
+ const url=URL.createObjectURL(new Blob([JSON.stringify({format:"cybwatch-targets",schema_version:1,demo:true,targets},null,2)],{type:"application/json"}));
+ const link=document.createElement("a");link.href=url;link.download="cybwatch-targets-DEMO.json";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+});
+async function importConfig(){throw Error(tr("offlineImport"))}
 function elem(tag,text,cls){let n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 function td(trNode,text){const n=elem("td",text);trNode.append(n);return n}
 function date(value){return value?new Date(value).toISOString().slice(0,10):"—"}
 function renderHistory(){
- const filter=$("eventFilter").value,shown=events.slice().reverse().filter(e=>filter==="all"||(filter==="alerts"?e.alert:e.kind===filter));
+ const targetFilter=$("eventTarget"),prior=targetFilter.value;
+ const signature=JSON.stringify([language,...targets.map(t=>[t.id,t.label,t.host,t.port])]);
+ if(signature!==historyTargetSignature){
+   historyTargetSignature=signature;
+   const option=elem("option",tr("allTargets"));option.value="all";
+   targetFilter.replaceChildren(option);
+   for(const target of targets){const choice=elem("option",(target.label?target.label+" · ":"")+endpointText(target));choice.value=target.id;targetFilter.append(choice)}
+   targetFilter.value=targets.some(t=>t.id===prior)?prior:"all";
+ }
+ const filter=$("eventFilter").value,windowName=$("eventWindow").value;
+ const periods={day:86400000,week:7*86400000,month:30*86400000};
+ const cutoff=periods[windowName]?Date.now()-periods[windowName]:null;
+ const shown=events.slice().reverse().filter(e=>
+   (filter==="all"||(filter==="alerts"?e.alert:e.kind===filter))
+   &&(targetFilter.value==="all"||e.target_id===targetFilter.value)
+   &&(cutoff===null||Date.parse(e.checked_at)>=cutoff));
  $("eventTotal").textContent=events.length;$("alertTotal").textContent=events.filter(e=>e.alert).length;
  $("eventEmpty").hidden=shown.length>0;
  const box=$("eventRows");box.replaceChildren();
@@ -464,7 +553,8 @@ function renderHistory(){
 function render(){
   const counter={healthy:0,warning:0,issues:0};
   for(const t of targets){const s=status(t);if(s==="healthy")counter.healthy++;else if(s==="warning")counter.warning++;else if(issue(s))counter.issues++}
-  $("total").textContent=targets.length;for(const k of Object.keys(counter))$(k).textContent=counter[k];
+  $("total").textContent=targets.length;$("pausedCount").textContent=tr("paused")+": "+targets.filter(t=>t.paused).length;
+  for(const k of Object.keys(counter))$(k).textContent=counter[k];
   $("sync").textContent=lastSync?tr("updated")+" "+interval+" "+tr("seconds")+" "+lastSync.toLocaleTimeString():"";
   const f=$("filter").value,q=$("search").value.toLowerCase().trim();
   const shown=targets.filter(t=>(f==="all"||(f==="issues"?issue(status(t)):status(t)===f))&&(!q||[t.host,t.label].some(v=>v.toLowerCase().includes(q))));
@@ -475,12 +565,13 @@ function render(){
   for(const t of shown){
     const r=t.result||{},s=status(t),row=elem("tr");
     let col=td(row);col.append(elem("strong",t.label||t.host),elem("small",(t.host.includes(":")?"["+t.host+"]":t.host)+":"+t.port));if(r.issuer){const x=elem("small",r.issuer);x.title=r.issuer;col.append(x)}
-    col=td(row);col.append(elem("span","● "+tr(s),"badge "+s));if(r.error){let d=elem("small",r.error);d.title=r.error;col.append(d)}
+    col=td(row);col.append(elem("span","● "+tr(s),"badge "+s));if(t.paused||t.awaiting_refresh){const last=r.status?tr("lastObserved")+": "+tr(r.status):tr("noLast");col.append(elem("small",t.awaiting_refresh?tr("awaitingRefresh")+" · "+last:last));}if(r.error){let d=elem("small",r.error);d.title=r.error;col.append(d)}
     td(row,r.days??"—");td(row,date(r.expires_at));td(row,r.checked_at?tr(r.trusted?"yes":"no"):"—");
     col=td(row);const actions=elem("div",undefined,"table-actions");
-    const check=elem("button",tr("check"));check.addEventListener("click",()=>perform("/api/check/"+t.id,"POST",tr("queued")));
+    const check=elem("button",tr("check"));check.disabled=Boolean(t.paused);check.addEventListener("click",()=>perform("/api/check/"+t.id,"POST",tr("queued")));
+    const toggle=elem("button",tr(t.paused?"resume":"pause"));toggle.addEventListener("click",()=>perform("/api/targets/"+t.id+"/"+(t.paused?"resume":"pause"),"POST",tr(t.paused?"resumedDone":"pausedDone")));
     const del=elem("button",tr("remove"),"del");del.addEventListener("click",()=>{if(confirm(tr("confirm")))perform("/api/targets/"+t.id,"DELETE",tr("removed"))});
-    actions.append(check,del);col.append(actions);Array.from(row.cells).forEach((cell,index)=>{cell.dataset.label=tr(["endpoint","status","remaining","expiry","trust","actions"][index])});rows.append(row);
+    actions.append(check,toggle,del);col.append(actions);Array.from(row.cells).forEach((cell,index)=>{cell.dataset.label=tr(["endpoint","status","remaining","expiry","trust","actions"][index])});rows.append(row);
   }
   renderHistory();
 }
@@ -506,7 +597,23 @@ async function load(){
 async function perform(path,method,message,body){try{await api(path,method,body);notifyText(message);while(loading)await new Promise(resolve=>setTimeout(resolve,25));await load();return true}catch(e){notifyText(e.message,true);return false}}
 $("addForm").addEventListener("submit",async e=>{e.preventDefault();const button=e.target.querySelector("button");button.disabled=true;const ok=await perform("/api/targets","POST",tr("added"),{host:$("host").value,port:Number($("port").value),label:$("label").value,warn_days:Number($("days").value)});if(ok)e.target.reset();button.disabled=false});
 $("refresh").addEventListener("click",()=>perform("/api/check","POST",tr("queued")));
-$("eventFilter").addEventListener("change",()=>{eventLimit=20;renderHistory()});
+$("importTargets").addEventListener("click",()=>{if(!offlineDemo)$("importFile").click()});
+$("importFile").addEventListener("change",async()=>{
+  if(offlineDemo){$("importFile").value="";return}
+  const file=$("importFile").files[0];$("importFile").value="";
+  if(!file)return;
+  if(file.size<1||file.size>MAX_CONFIG_BYTES){notifyText(tr("importSize"),true);return}
+  if(!confirm(tr("importConfirm")))return;
+  $("importTargets").disabled=true;
+  try{
+    const result=await importConfig(file);
+    notifyText(tr("imported")+": "+result.added+" · "+result.skipped+" "+tr("duplicatesSkipped"));
+    while(loading)await new Promise(resolve=>setTimeout(resolve,25));
+    await load();
+  }catch(e){notifyText(e.message,true)}
+  finally{$("importTargets").disabled=false}
+});
+for(const id of ["eventFilter","eventTarget","eventWindow"])$(id).addEventListener("change",()=>{eventLimit=20;renderHistory()});
 $("showMore").addEventListener("click",()=>{eventLimit+=20;renderHistory()});
 $("search").addEventListener("input",render);$("filter").addEventListener("change",render);
 $("lang").addEventListener("click",()=>{language=language==="en"?"ru":"en";try{localStorage.setItem("cybwatch-language",language)}catch{};translate()});
@@ -529,7 +636,7 @@ $("sessionForm").addEventListener("submit",event=>{
   load();
 });
 translate();
-if(offlineDemo){$("workspace").hidden=false;$("sessionGate").hidden=true;load()}
+if(offlineDemo){$("workspace").hidden=false;$("sessionGate").hidden=true;$("importTargets").disabled=true;$("importFile").disabled=true;$("offlineImportNote").hidden=false;load()}
 else {
   $("sessionGate").hidden=false;$("notify").disabled=true;load();
   window.addEventListener("hashchange",()=>{if(consumeSessionLink())load()});
