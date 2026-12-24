@@ -33,7 +33,7 @@ Download `CybWatch-Windows-x64.exe` and its SHA-256 checksum from [Releases](htt
 
 The executable is **unsigned** and may trigger Windows SmartScreen. Verify its SHA-256 against the published manifest before running; follow your organization's software approval policy. It is built and smoke-tested on a Windows GitHub Actions runner. Command-line options remain available: `CybWatch-Windows-x64.exe --help`.
 
-The previously published executable may still use the earlier interface until a new release is built.
+Choose v0.3.1 or later for the refreshed dashboard; older releases may use the previous interface.
 
 ## Screenshots
 
