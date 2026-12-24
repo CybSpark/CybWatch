@@ -27,6 +27,7 @@ from cryptography.hazmat.primitives import hashes
 WEB = Path(__file__).parent / "web"
 TIMEOUT = 8
 MAX_TARGETS = 100
+MAX_EVENTS = 500
 TOKEN = secrets.token_urlsafe(32)
 LOG = logging.getLogger("cybwatch")
 
@@ -117,16 +118,23 @@ class Store:
         self.path = Path(path)
         self.lock = threading.RLock()
         self.items = {}
+        self.events = []
         if self.path.exists():
             saved = json.loads(self.path.read_text(encoding="utf-8"))
             self.items = {t["id"]: t for t in saved["targets"]}
+            # Older targets.json files have no event history. Retain the last
+            # observed certificate only if it exists; never invent old events.
+            self.events = saved.get("events", [])[-MAX_EVENTS:]
+            for item in self.items.values():
+                if "last_certificate" not in item:
+                    item["last_certificate"] = self.certificate(item.get("result") or {})
 
     def save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         fd = os.open(tmp, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump({"targets": list(self.items.values())}, f, ensure_ascii=False, indent=2)
+            json.dump({"targets": list(self.items.values()), "events": self.events}, f, ensure_ascii=False, indent=2)
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, self.path)
@@ -136,6 +144,39 @@ class Store:
     def list(self):
         with self.lock:
             return json.loads(json.dumps(list(self.items.values())))
+
+    def snapshot(self):
+        with self.lock:
+            return json.loads(json.dumps({"targets": list(self.items.values()), "events": self.events}))
+
+    @staticmethod
+    def certificate(result):
+        # A failed check is not a new certificate; use only actual fingerprint
+        # and expiry metadata. Trust is recorded separately from identity.
+        fingerprint = result.get("fingerprint")
+        if (result.get("status") != "unreachable" and isinstance(fingerprint, str)
+                and re.fullmatch(r"[a-f0-9]{64}", fingerprint) and result.get("expires_at")):
+            return {k: result.get(k) for k in ("fingerprint", "expires_at", "trusted")}
+        return None
+
+    def event(self, item, result, kind, previous_status, previous_cert=None, cert=None):
+        record = dict(id=secrets.token_hex(16), target_id=item["id"], host=item["host"],
+                      port=item["port"], label=item["label"], kind=kind,
+                      checked_at=result.get("checked_at") or utcnow().isoformat(),
+                      status=result["status"], previous_status=previous_status,
+                      alert=kind != "certificate_changed" and result["status"] != "healthy",
+                      trusted=result.get("trusted"), days=result.get("days"),
+                      expires_at=result.get("expires_at"))
+        if cert:
+            record["fingerprint"] = cert["fingerprint"]
+        if previous_cert and kind == "certificate_changed":
+            record["previous_fingerprint"] = previous_cert["fingerprint"]
+            record["previous_expires_at"] = previous_cert["expires_at"]
+            record["previous_trusted"] = previous_cert["trusted"]
+        self.events.append(record)
+        self.events = self.events[-MAX_EVENTS:]
+        LOG.info("%s:%s %s: %s -> %s", item["host"], item["port"], kind,
+                 previous_status, result["status"])
 
     def add(self, data):
         if not isinstance(data, dict):
@@ -154,7 +195,7 @@ class Store:
             if len(self.items) >= MAX_TARGETS:
                 raise ValueError(f"Limit of {MAX_TARGETS} targets reached.")
             target = dict(id=key, host=host, port=port, label=label.strip(),
-                          warn_days=days, result=None)
+                          warn_days=days, result=None, last_certificate=None)
             self.items[key] = target
             self.save()
             return dict(target)
@@ -164,6 +205,7 @@ class Store:
             if key not in self.items:
                 return False
             del self.items[key]
+            self.events = [event for event in self.events if event["target_id"] != key]
             self.save()
             return True
 
@@ -173,10 +215,18 @@ class Store:
             if not item:
                 return
             previous = (item.get("result") or {}).get("status")
+            previous_cert = item.get("last_certificate")
+            cert = self.certificate(result)
+            if previous is None or previous != result["status"]:
+                self.event(item, result, "first_check" if previous is None else "status_changed",
+                           previous, cert=cert)
+            if cert and previous_cert and cert["fingerprint"] != previous_cert["fingerprint"]:
+                self.event(item, result, "certificate_changed", previous,
+                           previous_cert=previous_cert, cert=cert)
             item["result"] = result
+            if cert:
+                item["last_certificate"] = cert
             self.save()
-            if previous != result["status"]:
-                LOG.info("%s:%s status %s -> %s", item["host"], item["port"], previous, result["status"])
 
 
 class Monitor:
@@ -217,18 +267,32 @@ class Monitor:
         self.pool.shutdown(wait=True, cancel_futures=True)
 
 
+def csv_safe(value):
+    # Spreadsheet formula injection protection.
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@", "\t", "\r", "\n")):
+        return "'" + value
+    return value
+
+
+def events_csv(events):
+    fields = ["checked_at", "label", "host", "port", "kind", "alert", "previous_status",
+              "status", "days", "trusted", "expires_at", "fingerprint", "previous_fingerprint",
+              "previous_expires_at", "previous_trusted"]
+    buf = io.StringIO(newline="")
+    writer = csv.writer(buf)
+    writer.writerow(fields)
+    for event in events:
+        writer.writerow([csv_safe(event.get(field)) for field in fields])
+    return buf.getvalue()
+
+
 def report_csv(targets):
     buf = io.StringIO(newline="")
     writer = csv.writer(buf)
     writer.writerow(["label", "host", "port", "status", "days", "expiry_utc", "trusted", "issuer", "checked_at", "error"])
-    def safe(value):
-        # Spreadsheet formula injection protection.
-        if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@", "\t", "\r", "\n")):
-            return "'" + value
-        return value
     for target in targets:
         r = target.get("result") or {}
-        writer.writerow([safe(value) for value in (target["label"], target["host"], target["port"],
+        writer.writerow([csv_safe(value) for value in (target["label"], target["host"], target["port"],
             r.get("status", "pending"), r.get("days"), r.get("expires_at"), r.get("trusted"),
             r.get("issuer"), r.get("checked_at"), r.get("error"))])
     return buf.getvalue()
@@ -243,9 +307,27 @@ def demo_data(store):
     now = utcnow()
     for host, label, days, status in rows:
         t = store.add({"host": host, "label": label})
-        store.update_result(t["id"], dict(status=status, days=days, checked_at=now.isoformat(),
-            expires_at=(now + timedelta(days=days)).isoformat(), trusted=status in {"healthy","warning"},
-            issuer="CN=Synthetic Example CA", error="Simulated untrusted chain" if status=="untrusted" else None))
+        # Fictional historical transitions make the demo useful without access
+        # to a real endpoint or any user's persistent data.
+        if status in {"warning", "expired"}:
+            previous_days = (31 if status == "warning" else 7)
+            store.update_result(t["id"], dict(status="healthy" if status == "warning" else "warning",
+                days=previous_days, checked_at=(now-timedelta(days=previous_days-days)).isoformat(),
+                expires_at=(now+timedelta(days=days)).isoformat(), trusted=True,
+                fingerprint=demo_fingerprint(host)))
+        elif host == "api.example.test":
+            store.update_result(t["id"], dict(status="warning", days=3,
+                checked_at=(now-timedelta(days=1)).isoformat(),
+                expires_at=(now+timedelta(days=2)).isoformat(), trusted=True,
+                fingerprint="0"*64))
+        store.update_result(t["id"], demo_probe(host, 443, 30))
+    store.events.sort(key=lambda e: e["checked_at"])
+    store.save()
+
+
+def demo_fingerprint(host):
+    import hashlib
+    return hashlib.sha256(("synthetic:" + host).encode()).hexdigest()
 
 
 def demo_probe(host, port, warn_days):
@@ -256,7 +338,7 @@ def demo_probe(host, port, warn_days):
     trusted = host not in {"internal.example.test","vpn.example.test"}
     status, days = classify(now-timedelta(days=365), end, now, trusted, warn_days)
     return dict(status=status, days=days, trusted=trusted, checked_at=now.isoformat(),
-                expires_at=end.isoformat(), issuer="CN=Synthetic Example CA",
+                expires_at=end.isoformat(), issuer="CN=Synthetic Example CA", fingerprint=demo_fingerprint(host),
                 error="Simulated untrusted chain" if status=="untrusted" else None)
 
 
@@ -306,7 +388,11 @@ class App(BaseHTTPRequestHandler):
             mime = "text/css" if path.endswith(".css") else "application/javascript"
             return self.send_data(200, (WEB / path[1:]).read_bytes(), mime)
         if path == "/api/targets":
-            return self.json(200, {"targets": self.server.store.list(), "interval": self.server.monitor.interval, "demo": getattr(self.server, "demo", False)})
+            return self.json(200, {**self.server.store.snapshot(), "interval": self.server.monitor.interval, "demo": getattr(self.server, "demo", False)})
+        if path == "/api/history/export":
+            return self.send_data(200, "\ufeff" + events_csv(self.server.store.snapshot()["events"]),
+                                  "text/csv; charset=utf-8",
+                                  {"Content-Disposition": 'attachment; filename="cybwatch-history-DEMO.csv"' if getattr(self.server, "demo", False) else 'attachment; filename="cybwatch-history.csv"'})
         if path == "/api/export":
             return self.send_data(200, "\ufeff" + report_csv(self.server.store.list()), "text/csv; charset=utf-8",
                                   {"Content-Disposition": 'attachment; filename="cybwatch-DEMO.csv"' if getattr(self.server, "demo", False) else 'attachment; filename="cybwatch.csv"'})

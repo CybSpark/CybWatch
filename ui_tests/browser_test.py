@@ -34,6 +34,15 @@ def main():
                 assert page.locator("#healthy").inner_text() == "1"
                 assert page.locator("#warning").inner_text() == "1"
                 assert page.locator("#issues").inner_text() == "2"
+                assert int(page.locator("#eventTotal").inner_text()) > 4
+                assert int(page.locator("#alertTotal").inner_text()) > 0
+                page.locator("#eventFilter").select_option("certificate_changed")
+                assert page.locator("#eventRows article").count() == 1
+                assert "Certificate changed" in page.locator("#eventRows").inner_text()
+                page.locator("#eventFilter").select_option("alerts")
+                assert page.locator("#eventRows article").count() > 0
+                assert page.locator("#eventRows .badge.healthy").count() == 0
+                page.locator("#eventFilter").select_option("all")
                 page.screenshot(path=str(screenshots / "cybwatch-desktop.png"), full_page=True)
                 page.locator("#filter").select_option("issues")
                 assert page.locator("#rows tr").count() == 2
@@ -43,6 +52,11 @@ def main():
                 page.locator("#search").fill("")
                 page.locator("#lang").click()
                 assert "Всего адресов" in page.locator("body").inner_text()
+                assert "История сертификатов и оповещения" in page.locator("body").inner_text()
+                with page.expect_download() as downloaded:
+                    page.get_by_role("link",name="↓ История CSV",exact=True).click()
+                assert downloaded.value.suggested_filename=="cybwatch-history-DEMO.csv"
+                assert b"certificate_changed" in Path(downloaded.value.path()).read_bytes()
                 page.locator("#host").fill("new.example.test")
                 page.locator("#addForm button").click()
                 expect(page.locator("#total")).to_have_text("5")
@@ -62,6 +76,13 @@ def main():
                 offline.goto((Path(__file__).resolve().parents[1]/"demo.html").as_uri())
                 expect(offline.locator("#total")).to_have_text("4")
                 assert offline.locator("#demoBanner").is_visible()
+                assert int(offline.locator("#eventTotal").inner_text())>4
+                offline.locator("#eventFilter").select_option("certificate_changed")
+                assert offline.locator("#eventRows article").count()==1
+                with offline.expect_download() as downloaded:
+                    offline.locator('[data-i="historyExport"]').click()
+                assert downloaded.value.suggested_filename=="cybwatch-history-DEMO.csv"
+                assert b"certificate_changed" in Path(downloaded.value.path()).read_bytes()
                 assert not remote_requests,remote_requests
                 browser.close()
             print("CybWatch: browser interactions and screenshots passed.")

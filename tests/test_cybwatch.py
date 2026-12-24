@@ -16,7 +16,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
-from cybwatch import App, Monitor, Store, ThreadingHTTPServer, TOKEN, classify, normalize, probe, report_csv
+from cybwatch import App, Monitor, Store, ThreadingHTTPServer, TOKEN, MAX_EVENTS, classify, normalize, probe, report_csv, events_csv
 
 
 def make_cert(now, start=-1, end=45):
@@ -90,6 +90,61 @@ class CoreTest(unittest.TestCase):
             self.assertEqual(Store(path).list(),[])
 
 
+class HistoryTest(unittest.TestCase):
+    def result(self,status="healthy",fingerprint="a"*64,days=40,trusted=True):
+        return dict(status=status,fingerprint=fingerprint,days=days,trusted=trusted,
+                    checked_at="2026-12-24T12:00:00+00:00",expires_at="2027-02-02T12:00:00+00:00")
+
+    def test_persistent_transitions_and_change_after_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"targets.json"
+            store=Store(path)
+            target=store.add({"host":"example.test","label":"=example"})
+            ident=target["id"]
+            store.update_result(ident,self.result())
+            store.update_result(ident,self.result(days=39))
+            store.update_result(ident,self.result("warning",days=30))
+            store.update_result(ident,{"status":"unreachable","error":"timeout"})
+            store.update_result(ident,{"status":"unreachable","error":"timeout"})
+            # Restart, then recover with same fingerprint: no false renewal.
+            store=Store(path)
+            store.update_result(ident,self.result("warning",days=29))
+            store.update_result(ident,{"status":"unreachable"})
+            # Different fingerprint observed after outage; unverified is not healthy.
+            store.update_result(ident,self.result("untrusted",fingerprint="b"*64,trusted=False))
+            events=Store(path).snapshot()["events"]
+            self.assertEqual([e["kind"] for e in events],[
+                "first_check","status_changed","status_changed","status_changed",
+                "status_changed","status_changed","certificate_changed"])
+            self.assertEqual(events[-1]["previous_fingerprint"],"a"*64)
+            self.assertEqual(events[-1]["fingerprint"],"b"*64)
+            self.assertFalse(events[-1]["trusted"])
+            self.assertTrue(events[-2]["alert"])
+            self.assertFalse(events[0]["alert"])
+            self.assertTrue(events[1]["alert"])
+            self.assertIn("'=example",events_csv(events))
+            self.assertTrue(store.remove(ident))
+            self.assertEqual(Store(path).snapshot()["events"],[])
+            store.update_result(ident,self.result())
+            self.assertEqual(Store(path).snapshot()["events"],[])
+
+    def test_migration_and_bounded_history(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"targets.json"
+            path.write_text(json.dumps({"targets":[dict(id="a",host="example.test",port=443,label="",
+                warn_days=30,result=self.result())]}))
+            s=Store(path)
+            self.assertEqual(s.snapshot()["events"],[])
+            s.update_result("a",self.result(fingerprint="b"*64))
+            self.assertEqual([e["kind"] for e in s.snapshot()["events"]],["certificate_changed"])
+            with patch("cybwatch.MAX_EVENTS",3):
+                for i in range(6):
+                    s.update_result("a",self.result(status="warning" if i%2==0 else "healthy",fingerprint="b"*64))
+                self.assertEqual(len(s.snapshot()["events"]),3)
+                self.assertEqual(len(Store(path).snapshot()["events"]),3)
+            self.assertEqual(MAX_EVENTS,500)
+
+
 class HTTPTest(unittest.TestCase):
     def test_api_security_and_lifecycle(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -115,6 +170,12 @@ class HTTPTest(unittest.TestCase):
                 self.assertEqual(req("POST","/api/targets",{"host":"localhost"})[0],400)
                 self.assertEqual(req("POST","/api/check")[0],202)
                 self.assertIn(b"localhost",req("GET","/api/export")[1])
+                for _ in range(50):
+                    if json.loads(req("GET","/api/targets")[1])["events"]:
+                        break
+                    threading.Event().wait(0.02)
+                self.assertIn(b"first_check",req("GET","/api/history/export")[1])
+                self.assertEqual(req("GET","/api/history/export",host="evil.example")[0],403)
                 self.assertEqual(req("DELETE","/api/targets/"+ident)[0],200)
                 self.assertEqual(json.loads(req("GET","/api/targets")[1])["targets"],[])
             finally:

@@ -21,7 +21,8 @@ CybWatch watches explicitly configured TLS endpoints, distinguishes certificate 
 - Monitor hostname/IP and custom TLS port, with a configurable warning threshold.
 - Keep expiry, hostname/chain validation and connectivity statuses separate.
 - Automatic checks, on-demand refresh and a searchable dashboard.
-- In-browser notifications for changes while the dashboard is open.
+- Persistent local event history (first results, status changes, certificate SHA-256 changes), alert filter and history CSV.
+- Optional in-browser notifications for new alert or certificate-change events while the dashboard is open.
 - CSV export with spreadsheet formula-injection protection.
 - English and Russian interfaces, mobile-friendly layout.
 - Local JSON storage, bounded five-worker checks, duplicate-target protection.
@@ -84,13 +85,21 @@ python cybwatch.py --port 8787 --interval 900 --data data/targets.json
 | Unreachable | Connection, handshake, or certificate parsing failed. |
 | Pending | Check has not returned yet. |
 
-TLS validation uses the OS/Python trust store. If validation fails, CybWatch retrieves certificate metadata in a separate TLS-only connection without sending any application data. Such results always remain untrusted. In-browser notifications require permission, only cover the open dashboard, and do not send email or chat messages. The server logs status transitions.
+TLS validation uses the OS/Python trust store. If validation fails, CybWatch retrieves certificate metadata in a separate TLS-only connection without sending any application data. Such results always remain untrusted. 
+
+## Certificate history and alerts
+
+The **Certificate history & alerts** panel keeps the last 500 events across monitored targets, persisted in the same local `targets.json`. It records the first result for each target, status transitions (including entering the warning or expired state and recovery), and a change of actual observed SHA-256 certificate fingerprint. Repeated identical checks are not added as duplicate events. The initial result of an unhealthy check is an alert; status transitions into a non-healthy state also create alerts. A certificate change is a separate observation, not proof of successful renewal. Both the old and new SHA-256 fingerprints and expiration dates are available in the history CSV. An untrusted observed certificate is labeled as such.
+
+A connection or handshake failure is recorded as `unreachable`, never as a certificate change. The last observed fingerprint is retained, so a different certificate after an outage is detected; old storage files are loaded without inventing retrospective events. Removing a target also removes its event history. Only the most recent 500 events are retained; export history before older events roll off.
+
+The event journal and console output work while the local monitor process is running, even if the browser is closed. When the dashboard is open, **Notifications** requests browser permission for new alerts or certificate-change events. Opening a dashboard does not send notifications for the existing log. No email, Telegram, webhook or other off-device alert is sent. If the monitor is stopped or the computer sleeps, there are no new checks until the monitor is running again. The offline demo provides fictional events and makes no network requests.
 
 ## Security and scope
 
 This initial release is intended for a **single trusted local operator**, not as a public or multi-tenant web service. It has no login or remotely exposed admin API. Keep the port local. Do not expose it directly on the Internet or a shared network. Access to targets may include internal services that you manage; use only authorized targets. The monitor opens a TLS handshake, not a vulnerability scanner or credential collector.
 
-The dashboard uses host checks, a per-process token for mutations, and a restrictive Content Security Policy. The JSON file is not an encrypted vault; do not enter credentials or sensitive information into labels. CybWatch does not send telemetry or upload target data. A local attacker with access to the filesystem or process is outside its threat model.
+The dashboard uses host checks, a per-process token for mutations, and a restrictive Content Security Policy. The JSON file and history export may contain internal endpoint names, labels and certificate metadata. They are not encrypted; do not enter credentials or sensitive information into labels and review exports before sharing. CybWatch does not send telemetry or upload target data. A local attacker with access to the filesystem or process is outside its threat model.
 
 ## Tests
 
@@ -98,12 +107,11 @@ The dashboard uses host checks, a per-process token for mutations, and a restric
 python -m unittest discover -s tests -v
 node --check web/app.js
 ```
-Tests cover input validation, status classification, persistence, CSV safety, certificate trust handling, API authorization, and a real local TLS handshake. The dashboard includes a Playwright end-to-end test in CI which exercises the table, filters, language controls, add/remove operations, CSV export and offline demo. Docker runtime validation remains pending.
+Tests cover input validation, status classification, persistence, migration, bounded event history, outage/recovery and actual fingerprint changes, CSV safety, certificate trust handling, API authorization, and a real local TLS handshake. The dashboard includes a Playwright end-to-end test in CI which exercises the table, filters, language controls, add/remove operations, current and history CSV exports, alert/change filters, and offline demo. Docker runtime validation remains pending.
 
 ## Roadmap
 
 - Configurable email/webhook alerts with secure secret handling
-- Certificate history and renewal detection
 - Optional custom trust roots and explicit SNI override
 - Authenticated deployment for teams
 

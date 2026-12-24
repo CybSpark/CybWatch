@@ -15,7 +15,7 @@
   <div class="nav-label">WORKSPACE</div>
   <div class="nav active"><span>▤</span> <span data-i="overview">Overview</span></div>
   <div class="aside-note"><span class="dot"></span><span data-i="local">Local workspace</span><p data-i="private">Your targets stay on this machine.</p></div>
-  <div class="aside-footer">V0.2.0 <span>•</span> TLS MONITOR</div>
+  <div class="aside-footer">V0.3.0 <span>•</span> TLS MONITOR</div>
 </aside>
 <main>
 <header class="topbar"><div class="breadcrumb">CYBWATCH <span>/</span> <span data-i="overview">Overview</span></div><div class="top-actions"><button id="lang" class="ghost">RU</button><button id="notify" class="ghost" data-i="notifications">Notifications</button><span class="live"><i></i><span data-i="live">Local monitor</span></span></div></header>
@@ -39,6 +39,13 @@
 <div class="filters"><input id="search" type="search" placeholder="Search endpoints"><select id="filter"><option value="all" data-i="all">All statuses</option><option value="healthy" data-i="healthy">Healthy</option><option value="warning" data-i="warning">Expiring soon</option><option value="issues" data-i="issues">Needs attention</option><option value="pending" data-i="pending">Pending</option></select></div>
 <div class="table-wrap"><table><thead><tr><th data-i="endpoint">Endpoint</th><th data-i="status">Status</th><th data-i="remaining">Days left</th><th data-i="expiry">Expiry UTC</th><th data-i="trust">Trust</th><th data-i="actions">Actions</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div id="empty" class="empty"><div class="empty-icon">◈</div><h3 data-i="empty">No endpoints yet</h3><p data-i="emptySub">Add a hostname to begin checking its TLS certificate.</p></div>
+</section>
+<section class="panel event-panel" aria-label="Certificate history">
+<div class="panel-head"><div><h2 data-i="history">Certificate history &amp; alerts</h2><p data-i="historyIntro">Events are saved locally while the monitor is running, even if this tab is closed.</p></div><a class="ghost" href="/api/history/export" data-i="historyExport">↓ History CSV</a></div>
+<div class="event-controls"><div class="event-chips"><strong id="eventTotal">0</strong><span data-i="eventsSaved">events saved</span><strong id="alertTotal" class="alert-number">0</strong><span data-i="alertsSaved">alerts</span></div><select id="eventFilter" aria-label="History filter"><option value="all" data-i="allEvents">All events</option><option value="alerts" data-i="onlyAlerts">Alerts only</option><option value="certificate_changed" data-i="onlyChanges">Certificate changes</option></select></div>
+<div id="eventRows"></div>
+<div id="eventEmpty" class="empty"><h3 data-i="historyEmpty">No matching events yet</h3><p data-i="historyEmptySub">The first result, status changes and certificate fingerprint changes appear here.</p></div>
+<div class="event-footer"><span id="eventCount"></span><button id="showMore" class="ghost" data-i="moreEvents" hidden>Show more</button></div>
 </section>
 <section class="info"><span>⌁</span><div><strong data-i="principle">Inspect, don't bypass.</strong> <span data-i="principleSub">CybWatch separates certificate expiry from chain and hostname verification. An untrusted certificate is never marked healthy.</span></div></section>
 <footer>CYBSPARK / CYBWATCH <span>•</span> <span data-i="footer">Read-only TLS checks. No telemetry.</span></footer>

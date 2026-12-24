@@ -40,6 +40,12 @@ try:
         data = json.load(response)
     assert data["demo"] is True and len(data["targets"]) >= 3
     assert all(t["host"].endswith(".test") for t in data["targets"])
+    assert len(data["events"]) > 4 and any(e["alert"] for e in data["events"])
+    assert any(e["kind"] == "certificate_changed" for e in data["events"])
+    assert all(e["host"].endswith(".test") for e in data["events"])
+    with urlopen(base + "/api/history/export",timeout=5) as response:
+        assert "history-DEMO" in response.headers["Content-Disposition"]
+        assert b"certificate_changed" in response.read()
     with urlopen(base + "/api/export", timeout=5) as response:
         assert "DEMO" in response.headers["Content-Disposition"]
         assert b".test" in response.read()

@@ -6,7 +6,9 @@ const ru={overview:"Обзор",local:"Локальный режим",private:"�
 let language="en";try{language=localStorage.getItem("cybwatch-language")==="ru"?"ru":"en"}catch{}
 en.demoBanner="DEMO · Simulated results only. No TLS connections are made.";
 ru.demoBanner="ДЕМО · Только синтетические данные. TLS-соединения не выполняются.";
-let targets=[], lastStatuses=new Map(), ready=false, notifications=false, interval=900, lastSync=null;
+Object.assign(en,{history:"Certificate history & alerts",historyIntro:"Events are saved locally while the monitor is running, even if this tab is closed.",historyExport:"↓ History CSV",eventsSaved:"events saved",alertsSaved:"alerts",allEvents:"All events",onlyAlerts:"Alerts only",onlyChanges:"Certificate changes",historyEmpty:"No matching events yet",historyEmptySub:"The first result, status changes and certificate fingerprint changes appear here.",moreEvents:"Show more",first_check:"First check",status_changed:"Status changed",certificate_changed:"Certificate changed",alert:"Alert",eventInfo:"Event",eventLimit:"Last 500 events retained",showing:"Showing",of:"of",certificateObserved:"Observed unverified certificate",certificateVerified:"Observed verified certificate",fingerprint:"SHA-256",previous:"Previous",newValue:"New",additionalEvents:"new certificate events; see the local log"});
+Object.assign(ru,{history:"История сертификатов и оповещения",historyIntro:"События сохраняются локально, пока монитор работает, даже при закрытой вкладке.",historyExport:"↓ История CSV",eventsSaved:"событий",alertsSaved:"оповещений",allEvents:"Все события",onlyAlerts:"Только оповещения",onlyChanges:"Изменения сертификатов",historyEmpty:"Пока нет подходящих событий",historyEmptySub:"Здесь появятся первые результаты, изменения статуса и отпечатков сертификатов.",moreEvents:"Показать ещё",first_check:"Первая проверка",status_changed:"Изменение статуса",certificate_changed:"Изменение сертификата",alert:"Внимание",eventInfo:"Событие",eventLimit:"Хранятся последние 500 событий",showing:"Показано",of:"из",certificateObserved:"Получен недоверенный сертификат",certificateVerified:"Получен доверенный сертификат",fingerprint:"SHA-256",previous:"Было",newValue:"Стало",additionalEvents:"новых событий; см. локальный журнал"});
+let targets=[],events=[],seenEvents=new Set(),ready=false,notifications=false,interval=900,lastSync=null,loading=false,eventLimit=20;
 const tr=k=>(language==="ru"?ru:en)[k]||k;
 const issue=s=>!["healthy","warning","pending"].includes(s);
 const status=t=>t.result?.status||"pending";
@@ -16,6 +18,29 @@ async function api(url, method="GET", body){let r=await fetch(url,{method,header
 function elem(tag,text,cls){let n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 function td(trNode,text){const n=elem("td",text);trNode.append(n);return n}
 function date(value){return value?new Date(value).toISOString().slice(0,10):"—"}
+function renderHistory(){
+ const filter=$("eventFilter").value,shown=events.slice().reverse().filter(e=>filter==="all"||(filter==="alerts"?e.alert:e.kind===filter));
+ $("eventTotal").textContent=events.length;$("alertTotal").textContent=events.filter(e=>e.alert).length;
+ $("eventEmpty").hidden=shown.length>0;
+ const box=$("eventRows");box.replaceChildren();
+ for(const event of shown.slice(0,eventLimit)){
+   const row=elem("article",undefined,"event-row"),main=elem("div");
+   const endpoint=(event.host.includes(":")?"["+event.host+"]":event.host)+":"+event.port;
+   const title=elem("strong",tr(event.kind));main.append(title,elem("small",(event.label?event.label+" · ":"")+endpoint));
+   if(event.kind==="certificate_changed"){
+     const note=elem("small",tr(event.trusted?"certificateVerified":"certificateObserved"));main.append(note);
+     const fp=elem("small",tr("fingerprint")+" · "+event.previous_fingerprint.slice(0,12)+"… → "+event.fingerprint.slice(0,12)+"…");fp.title=event.previous_fingerprint+" → "+event.fingerprint;main.append(fp);
+     main.append(elem("small",tr("expiry")+": "+date(event.previous_expires_at)+" → "+date(event.expires_at)));
+   }else if(event.previous_status){main.append(elem("small",tr(event.previous_status)+" → "+tr(event.status)))}
+   else{main.append(elem("small",tr(event.status)))}
+   const right=elem("div",undefined,"event-meta");
+   right.append(elem("span",event.alert?tr("alert"):tr("eventInfo"),"badge "+(event.alert?"untrusted":"healthy")));
+   if(event.checked_at){let timestamp=new Date(event.checked_at);right.append(elem("small",Number.isNaN(timestamp.getTime())?"—":timestamp.toISOString().replace("T"," ").slice(0,16)+" UTC"))}
+   row.append(main,right);box.append(row);
+ }
+ $("eventCount").textContent=tr("showing")+" "+Math.min(eventLimit,shown.length)+" "+tr("of")+" "+shown.length+" · "+tr("eventLimit");
+ $("showMore").hidden=eventLimit>=shown.length;
+}
 function render(){
   const counter={healthy:0,warning:0,issues:0};
   for(const t of targets){const s=status(t);if(s==="healthy")counter.healthy++;else if(s==="warning")counter.warning++;else if(issue(s))counter.issues++}
@@ -37,13 +62,28 @@ function render(){
     const del=elem("button",tr("remove"),"del");del.addEventListener("click",()=>{if(confirm(tr("confirm")))perform("/api/targets/"+t.id,"DELETE",tr("removed"))});
     actions.append(check,del);col.append(actions);Array.from(row.cells).forEach((cell,index)=>{cell.dataset.label=tr(["endpoint","status","remaining","expiry","trust","actions"][index])});rows.append(row);
   }
+  renderHistory();
 }
-async function load(){try{const data=await api("/api/targets");targets=data.targets;interval=data.interval;lastSync=new Date();$("demoBanner").hidden=!data.demo; if(data.demo){$("host").placeholder="example.test"; $("notify").disabled=true;}
-  for(const t of targets){const s=status(t),before=lastStatuses.get(t.id);if(ready&&notifications&&s!==before&&s!=="healthy"&&s!=="pending"){try{new Notification(tr("notifyTitle"),{body:t.host+" · "+tr(s)})}catch{notifications=false}}lastStatuses.set(t.id,s)}
-  ready=true;render()}catch(e){notifyText(e.message,true)}}
-async function perform(path,method,message,body){try{await api(path,method,body);notifyText(message);await load();return true}catch(e){notifyText(e.message,true);return false}}
+async function load(){
+ if(loading)return;loading=true;
+ try{
+  const data=await api("/api/targets");targets=data.targets;events=data.events||[];interval=data.interval;lastSync=new Date();$("demoBanner").hidden=!data.demo;
+  if(data.demo){$("host").placeholder="example.test"; $("notify").disabled=true;}
+  const recent=events.filter(e=>!seenEvents.has(e.id)&&(e.alert||e.kind==="certificate_changed"));
+  if(ready&&notifications&&!data.demo&&recent.length){
+   const event=recent[recent.length-1];
+   const message=recent.length===1?event.host+" · "+tr(event.kind)+" · "+tr(event.status):recent.length+" "+tr("additionalEvents");
+   try{new Notification(tr("notifyTitle"),{body:message})}catch{notifications=false}
+  }
+  seenEvents=new Set(events.map(e=>e.id));ready=true;render();
+ }catch(e){notifyText(e.message,true)}
+ finally{loading=false}
+}
+async function perform(path,method,message,body){try{await api(path,method,body);notifyText(message);while(loading)await new Promise(resolve=>setTimeout(resolve,25));await load();return true}catch(e){notifyText(e.message,true);return false}}
 $("addForm").addEventListener("submit",async e=>{e.preventDefault();const button=e.target.querySelector("button");button.disabled=true;const ok=await perform("/api/targets","POST",tr("added"),{host:$("host").value,port:Number($("port").value),label:$("label").value,warn_days:Number($("days").value)});if(ok)e.target.reset();button.disabled=false});
 $("refresh").addEventListener("click",()=>perform("/api/check","POST",tr("queued")));
+$("eventFilter").addEventListener("change",()=>{eventLimit=20;renderHistory()});
+$("showMore").addEventListener("click",()=>{eventLimit+=20;renderHistory()});
 $("search").addEventListener("input",render);$("filter").addEventListener("change",render);
 $("lang").addEventListener("click",()=>{language=language==="en"?"ru":"en";try{localStorage.setItem("cybwatch-language",language)}catch{};translate()});
 $("notify").addEventListener("click",async()=>{try{notifications=typeof Notification!=="undefined"&&await Notification.requestPermission()==="granted"}catch{notifications=false}notifyText(tr(notifications?"notificationOn":"notificationOff"),!notifications)});
