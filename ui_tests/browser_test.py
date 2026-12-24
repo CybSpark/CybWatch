@@ -8,7 +8,7 @@ import os
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cybwatch import App, Store, Monitor, ThreadingHTTPServer, demo_data, demo_probe
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 
 def main():
@@ -45,10 +45,10 @@ def main():
                 assert "Всего адресов" in page.locator("body").inner_text()
                 page.locator("#host").fill("new.example.test")
                 page.locator("#addForm button").click()
-                page.wait_for_function("document.querySelector('#total').textContent==='5'")
+                expect(page.locator("#total")).to_have_text("5")
                 page.on("dialog", lambda d: d.accept())
                 page.locator("#rows tr").filter(has_text="new.example.test").get_by_role("button", name="Удалить").click()
-                page.wait_for_function("document.querySelector('#total').textContent==='4'")
+                expect(page.locator("#total")).to_have_text("4")
                 with page.expect_download() as downloaded:
                     page.get_by_role("link", name="↓ Скачать CSV").click()
                 assert "DEMO" in downloaded.value.suggested_filename
@@ -60,7 +60,7 @@ def main():
                 remote_requests=[]
                 offline.on("request", lambda r: remote_requests.append(r.url) if r.url.startswith(("http:","https:")) else None)
                 offline.goto((Path(__file__).resolve().parents[1]/"demo.html").as_uri())
-                offline.wait_for_function("document.querySelector('#total').textContent==='4'")
+                expect(offline.locator("#total")).to_have_text("4")
                 assert offline.locator("#demoBanner").is_visible()
                 assert not remote_requests,remote_requests
                 browser.close()
