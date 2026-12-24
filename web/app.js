@@ -35,7 +35,7 @@ function render(){
     col=td(row);const actions=elem("div",undefined,"table-actions");
     const check=elem("button",tr("check"));check.addEventListener("click",()=>perform("/api/check/"+t.id,"POST",tr("queued")));
     const del=elem("button",tr("remove"),"del");del.addEventListener("click",()=>{if(confirm(tr("confirm")))perform("/api/targets/"+t.id,"DELETE",tr("removed"))});
-    actions.append(check,del);col.append(actions);rows.append(row);
+    actions.append(check,del);col.append(actions);Array.from(row.cells).forEach((cell,index)=>{cell.dataset.label=tr(["endpoint","status","remaining","expiry","trust","actions"][index])});rows.append(row);
   }
 }
 async function load(){try{const data=await api("/api/targets");targets=data.targets;interval=data.interval;lastSync=new Date();$("demoBanner").hidden=!data.demo; if(data.demo){$("host").placeholder="example.test"; $("notify").disabled=true;}
