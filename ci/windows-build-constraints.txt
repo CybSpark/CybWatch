@@ -1,0 +1,13 @@
+# Windows x64 CPython 3.12.10 versions observed in the successful 2026-12-24 CI build.
+# Exact versions ONLY: not a hash lock. Install all listed wheels with --no-deps,
+# then pip check and smoke-test. Review and add real wheel hashes separately.
+altgraph==0.17.5
+packaging==26.4
+pefile==2024.8.26
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+pywin32-ctypes==0.2.3
+setuptools==84.2.1
+cryptography==50.0.2
+cffi==2.1.1
+pycparser==3.12

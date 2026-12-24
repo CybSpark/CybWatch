@@ -48,21 +48,23 @@ try:
     assert session_ready.wait(15), "Executable did not print a private session link"
     token=session[0]
     assert token not in html
-    assert "CybWatch 0.3.2" in html
-    for route in ["/api/targets", "/api/export", "/api/history/export"]:
+    assert "CybWatch 0.3.3" in html
+    for route in ["/api/targets", "/api/export", "/api/history/export", "/api/targets/export"]:
         try:
             urlopen(base+route,timeout=5).close()
             raise AssertionError("Anonymous API request was accepted")
         except HTTPError as exc:
             assert exc.code==403
-    def authenticated(route):
-        return urlopen(Request(base+route,headers={"X-CybWatch-Token":token}),timeout=5)
+    def authenticated(route, method="GET", body=None):
+        headers={"X-CybWatch-Token":token,"Content-Type":"application/json"}
+        data=None if body is None else json.dumps(body).encode("utf-8")
+        return urlopen(Request(base+route,headers=headers,data=data,method=method),timeout=5)
     for route in ["/style.css", "/app.js"]:
         with urlopen(base + route, timeout=5) as response:
             assert len(response.read()) > 100
     with authenticated("/api/targets") as response:
         data = json.load(response)
-    assert data["version"] == "0.3.2"
+    assert data["version"] == "0.3.3"
     assert data["demo"] is True and len(data["targets"]) >= 3
     assert all(t["host"].endswith(".test") for t in data["targets"])
     assert len(data["events"]) > 4 and any(e["alert"] for e in data["events"])
@@ -74,6 +76,21 @@ try:
     with authenticated("/api/export") as response:
         assert "DEMO" in response.headers["Content-Disposition"]
         assert b".test" in response.read()
+    with authenticated("/api/targets/export") as response:
+        config=json.load(response)
+    assert config["format"]=="cybwatch-targets" and config["demo"] is True
+    assert all(set(t)=={"host","port","label","warn_days","paused"} for t in config["targets"])
+    new={"format":"cybwatch-targets","schema_version":1,"demo":True,"targets":[
+        {"host":"imported.example.test","port":443,"label":"Imported","warn_days":30,"paused":True}]}
+    with authenticated("/api/targets/import","POST",new) as response:
+        assert json.load(response)=={"added":1,"skipped":0}
+    with authenticated("/api/targets") as response:
+        target=next(t for t in json.load(response)["targets"] if t["host"]=="imported.example.test")
+    assert target["paused"] and target["result"] is None
+    with authenticated("/api/targets/"+target["id"]+"/resume","POST") as response:
+        assert json.load(response)["paused"] is False
+    with authenticated("/api/targets/"+target["id"]+"/pause","POST") as response:
+        assert json.load(response)["paused"] is True
     print("CybWatch: frozen Windows executable served web assets and processed synthetic data successfully.")
 finally:
     if process.poll() is None:

@@ -295,3 +295,19 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 12px; color: 
 
 /* Session gate is separate from the protected workbench. */
 .session-panel{margin-top:24px;padding-bottom:16px;max-width:680px}.session-panel form{display:flex;align-items:end;gap:12px;padding:12px 20px;flex-wrap:wrap}.session-panel form label{flex:1;min-width:180px}.session-panel input{width:100%}.session-panel #sessionMessage{padding:0 20px;color:var(--error,#B42318);font-size:13px;overflow-wrap:anywhere}
+
+/* Target configuration and history controls remain secondary to the check. */
+.config-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;min-width:0}
+.config-note{padding:0 18px 12px;color:var(--muted);font-size:12px}
+.table-actions{flex-wrap:wrap}
+.table-actions button:disabled{opacity:.5;cursor:not-allowed}
+.table-actions button:disabled:hover{background:var(--panel);border-color:var(--border)}
+.history-filters{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap;min-width:0}
+.history-filters select{width:auto;min-width:0;max-width:230px;flex:0 1 auto}
+#eventTarget{max-width:230px}
+@media(max-width:740px){
+ .config-actions,.history-filters{justify-content:flex-start;width:100%}
+ .config-actions .ghost{flex:1 1 auto}
+ .history-filters select,#eventTarget{width:100%;max-width:100%;flex:1 1 100%}
+ .config-note{padding-inline:12px}
+}

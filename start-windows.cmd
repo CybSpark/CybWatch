@@ -9,7 +9,7 @@ if errorlevel 1 (
 if not exist ".venv\Scripts\python.exe" (
   py -3 -m venv .venv || goto :fail
 )
-".venv\Scripts\python.exe" -c "import cryptography" >nul 2>nul
+".venv\Scripts\python.exe" -c "import cryptography; assert cryptography.__version__ == '50.0.2'" >nul 2>nul
 if errorlevel 1 (
   echo Installing CybWatch dependencies into its local virtual environment...
   ".venv\Scripts\python.exe" -m pip install -r requirements.txt || goto :fail

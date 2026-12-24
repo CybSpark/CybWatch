@@ -12,7 +12,8 @@ CybWatch watches explicitly configured TLS endpoints, distinguishes certificate 
 
 ## Features
 
-- Monitor hostname/IP and custom TLS port, with a configurable warning threshold.
+- Monitor hostname/IP and custom TLS port, with a configurable warning threshold and durable per-target pause/resume.
+- Back up target configuration as JSON and atomically merge it into another local monitor; no history, certificate metadata, session keys or runtime settings included.
 - Keep expiry, hostname/chain validation and connectivity statuses separate.
 - Automatic checks, on-demand refresh and a searchable dashboard.
 - Persistent local event history (first results, status changes, certificate SHA-256 changes), alert filter and history CSV.
@@ -23,9 +24,9 @@ CybWatch watches explicitly configured TLS endpoints, distinguishes certificate 
 
 ## Try it in 60 seconds
 
-Download [demo.html](demo.html) (use GitHub’s download button) and open it locally in a modern browser. It is a stand-alone simulated dashboard with fictional .test targets and no network connections. Nothing is monitored in this preview.
+Download [demo.html](demo.html) (use GitHub’s download button) and open it locally in a modern browser. It is a stand-alone simulated dashboard with fictional .test targets and no network connections. Nothing is monitored in this preview. It simulates pause/resume and exports fictional target JSON, but cannot import local files.
 
-For the real monitor on Windows, run `start-windows.cmd`; on Linux/macOS, run `sh start.sh`. The launcher installs dependencies into a local virtual environment if needed (first run requires internet). Open the private dashboard URL printed in the console. For an isolated server-side demo, run `python cybwatch.py --demo`.
+For the real monitor on Windows, run `start-windows.cmd`; on Linux/macOS, run `sh start.sh`. The launcher installs the exact pinned dependency in its local virtual environment if missing or mismatched (installation or upgrade requires internet). Open the private dashboard URL printed in the console. For an isolated server-side demo, run `python cybwatch.py --demo`.
 
 ## Windows standalone executable (x64)
 
@@ -33,7 +34,7 @@ Download `CybWatch-Windows-x64.exe` and its SHA-256 checksum from [Releases](htt
 
 The executable is **unsigned** and may trigger Windows SmartScreen. Verify its SHA-256 against the published manifest before running; follow your organization's software approval policy. It is built and smoke-tested on a Windows GitHub Actions runner. Command-line options remain available: `CybWatch-Windows-x64.exe --help`.
 
-Choose v0.3.2 or later for the hardened local session, storage and request handling. Earlier versions do not have these protections.
+Choose v0.3.3 for target-only JSON backup/merge, pause/resume and history filters, with the local-session and storage protections introduced in v0.3.2.
 
 ## Screenshots
 
@@ -55,7 +56,7 @@ python -m pip install -r requirements.txt
 python cybwatch.py
 ```
 
-Open the **private dashboard link** printed in the console (the key is in the URL fragment). Add a hostname you are authorized to monitor (default port 443). The first check is queued automatically. Select **Check all** for a manual refresh. The default check interval is 15 minutes.
+Open the **private dashboard link** printed in the console (the key is in the URL fragment). Add a hostname you are authorized to monitor (default port 443). The first check is queued automatically. Select **Check active targets** for a manual refresh; paused targets are excluded. The default check interval is 15 minutes.
 
 ### Docker Compose (optional)
 ```bash
@@ -93,6 +94,30 @@ A connection or handshake failure is recorded as `unreachable`, never as a certi
 
 The event journal and console output work while the local monitor process is running, even if the browser is closed. When the dashboard is open, **Notifications** requests browser permission for new alerts or certificate-change events. Opening a dashboard does not send notifications for the existing log. The app does not send email, Telegram, webhook or other off-device alerts. If the monitor is stopped or the computer sleeps, there are no new checks until the monitor is running again. The offline demo provides fictional events and makes no network requests.
 
+## Target configuration backup and pause
+
+Use **Targets JSON** to download a UTF-8 target configuration, or **Import JSON** to merge a file. The configuration contains only endpoints, labels, warning thresholds and pause states, not target IDs, prior results, certificate history, access keys, intervals or file paths. Review it before sharing: internal endpoint names and labels can still be sensitive.
+
+Example configuration:
+
+```json
+{
+  "format": "cybwatch-targets",
+  "schema_version": 1,
+  "demo": false,
+  "targets": [
+    {"host": "service.example.test", "port": 443, "label": "Service", "warn_days": 30, "paused": true}
+  ]
+}
+```
+
+- The import is limited to 128 KiB and 100 entries; the monitor also retains its 100-target total limit. Every entry is validated before any change. Duplicate endpoints within the file, bad or unexpected fields, wrong format/version and oversized imports are refused without modifying existing data.
+- Import merges new endpoints only. Existing host/port pairs are skipped without changing their label, threshold, pause state, history or result. Duplicate comparison uses the normalized address. No replacement or deletion is performed.
+- Confirm the import in the dashboard. New active endpoints are checked after a successful atomic save; new paused endpoints are not. Import only authorized targets.
+- Static HTML demo exports fictional JSON with `"demo": true` and does not read local files. The locally running `--demo` accepts only demo configuration of reserved `.test` hosts and never connects to them. The real monitor refuses demo configurations.
+- **Pause** retains the last observation and history, but excludes that endpoint from scheduled/manual checks, health counts and the active check action. Resume schedules a fresh observation and displays Pending (including after restart) until the matching new check is saved; the last observed values remain separately identifiable and do not count as current healthy/warning results. A completed failed check becomes Unreachable. Waiting work is canceled; a connection already underway may finish, but stale results are discarded even after a rapid resume. The target CSV marks paused and awaiting-refresh rows as Paused or Pending and includes a `last_status` field. Dates, days and trust on either row refer to its last observation, not current health.
+- In the history panel, combine event kind, target and relative time filters. The displayed count reflects the filtered set among the last 500 stored events. History CSV always exports all retained events, not just the visible rows. Run only one monitor process per data file. Older versions do not honor pause state; do not run them against a paused target list if relying on the pause.
+
 ## Security and scope
 
 This preview is intended for a **single trusted local operator**, not as a public or multi-tenant web service. It has no user accounts or supported remote administration. Keep the port local. Do not expose it directly on the Internet or a shared network. Access to targets may include internal services that you manage; use only authorized targets. The monitor opens a TLS handshake, not a vulnerability scanner or credential collector.
@@ -105,7 +130,7 @@ The dashboard validates local transport and Host, rejects mismatched browser ori
 python -m unittest discover -s tests -v
 node --check web/app.js
 ```
-Tests cover input validation, status classification, persistence, migration, bounded event history, outage/recovery and actual fingerprint changes, CSV safety, certificate trust handling, API authorization, and a real local TLS handshake. The dashboard includes a Playwright end-to-end test in CI which exercises the table, filters, language controls, add/remove operations, current and history CSV exports, alert/change filters, and offline demo. Docker runtime validation remains pending.
+Tests cover target configuration validation, atomic rollback, pause persistence/stale-check isolation, authenticated import/export, input validation, status classification, persistence, migration, bounded event history, outage/recovery and actual fingerprint changes, CSV safety, certificate trust handling, API authorization, and a real local TLS handshake. The dashboard includes a Playwright end-to-end test in CI which exercises the table, filters, language controls, add/remove operations, current and history CSV exports, alert/change filters, and offline demo. Docker runtime validation remains pending.
 
 ## Roadmap
 
@@ -114,3 +139,7 @@ Tests cover input validation, status classification, persistence, migration, bou
 - Authenticated deployment for teams
 
 No actual infrastructure targets, credentials, or organization details are included.
+
+## Build evidence
+
+Windows releases include original discovered wheel/runtime license notices, project license, SHA-256 and an observed build environment record. The clean builder uses version-pinned Windows wheels. The evidence is not a full runtime SBOM, signed attestation or hash-locked resolver.

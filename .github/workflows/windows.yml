@@ -9,6 +9,12 @@ on:
       - 'windows_launcher.py'
       - 'ui_tests/windows_smoke.py'
       - 'requirements*.txt'
+      - 'build_evidence.py'
+      - 'record_build_environment.py'
+      - 'ci/windows-build-constraints.txt'
+      - 'tests/test_build_evidence.py'
+      - 'LICENSE'
+      - 'collect_licenses.py'
       - '.github/workflows/windows.yml'
   workflow_dispatch:
 permissions:
@@ -23,21 +29,42 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
-          python-version: '3.12'
+          python-version: '3.12.10'
           architecture: x64
-      - run: python -m pip install -r requirements.txt "pyinstaller==6.22.3"
+      - name: Verify version constraints and offline evidence helpers
+        shell: pwsh
+        run: |
+          python -B build_evidence.py --project CybWatch
+          if ($LASTEXITCODE -ne 0) { throw 'Version constraint verification failed' }
+          python -B -m unittest discover -s tests -p test_build_evidence.py -v
+      - name: Create clean exact-version wheel build environment
+        shell: pwsh
+        run: |
+          python -m venv .venv-build
+          if ($LASTEXITCODE -ne 0) { throw 'Clean venv creation failed' }
+          & .\.venv-build\Scripts\python.exe -m pip --isolated --disable-pip-version-check install --index-url https://pypi.org/simple --no-deps --only-binary=:all: --report pip-build-install.json -r ci/windows-build-constraints.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Wheel-only exact-version install failed' }
+          # Validate non-secret wheel provenance with the base Python before running the build venv.
+          python -B build_evidence.py --project CybWatch --pip-report pip-build-install.json
+          if ($LASTEXITCODE -ne 0) { throw 'Wheel report differs from declared inputs' }
+          & .\.venv-build\Scripts\python.exe -m pip check
+      - name: Collect exact dependency, project and runtime license notices
+        run: .\.venv-build\Scripts\python.exe -B collect_licenses.py --project CybWatch
       - name: Build unsigned portable executable
-        run: python -m PyInstaller --clean --noconfirm --onefile --console --name CybWatch-Windows-x64 --add-data "web:web" windows_launcher.py
+        run: .\.venv-build\Scripts\python.exe -m PyInstaller --clean --noconfirm --onefile --console --name CybWatch-Windows-x64 --add-data "web:web" --add-data "LICENSE:." --add-data "third-party-licenses:third-party-licenses" windows_launcher.py
       - name: Smoke test executable on Windows
-        run: python ui_tests/windows_smoke.py dist/CybWatch-Windows-x64.exe
+        run: .\.venv-build\Scripts\python.exe ui_tests/windows_smoke.py dist/CybWatch-Windows-x64.exe
       - name: SHA-256 integrity manifest
         shell: pwsh
         run: |
           $hash = (Get-FileHash -Algorithm SHA256 dist/CybWatch-Windows-x64.exe).Hash.ToLower()
           "$hash  CybWatch-Windows-x64.exe" | Set-Content -Encoding ascii dist/SHA256SUMS.txt
           Get-Content dist/SHA256SUMS.txt
-      - name: Record exact build environment
-        run: python -c "import json,os,platform,sys,importlib.metadata as m; from pathlib import Path; Path('dist/BUILD-ENVIRONMENT.json').write_text(json.dumps({'source_commit':os.environ['GITHUB_SHA'],'python':sys.version,'platform':platform.platform(),'packages':sorted([{'name':d.metadata.get('Name','unknown'),'version':d.version} for d in m.distributions()],key=lambda x:x['name'].lower())},indent=2),encoding='utf-8')"
+      - name: Stage the notice archive without changing artifact layout
+        shell: pwsh
+        run: Move-Item -LiteralPath CybWatch-Third-Party-Licenses.zip -Destination dist/CybWatch-Third-Party-Licenses.zip
+      - name: Record exact build environment and observed wheel hashes
+        run: .\.venv-build\Scripts\python.exe -B record_build_environment.py --project CybWatch --artifact dist/CybWatch-Windows-x64.exe --notice-archive dist/CybWatch-Third-Party-Licenses.zip --pip-report pip-build-install.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: CybWatch-Windows-x64
@@ -45,4 +72,5 @@ jobs:
             dist/CybWatch-Windows-x64.exe
             dist/SHA256SUMS.txt
             dist/BUILD-ENVIRONMENT.json
+            dist/CybWatch-Third-Party-Licenses.zip
           if-no-files-found: error

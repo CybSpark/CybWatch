@@ -30,13 +30,22 @@
   <button id="refresh" class="primary" data-i="checkAll">Check all</button>
 </section>
 <section class="metrics" aria-label="Certificate summary" data-i-label="summary">
-<div class="metric"><div class="metric-label" data-i="total">Total targets</div><strong id="total">0</strong><small data-i="tracked">Endpoints tracked</small></div>
+<div class="metric"><div class="metric-label" data-i="total">Total targets</div><strong id="total">0</strong><small><span data-i="tracked">Endpoints tracked</span> · <span id="pausedCount">Paused: 0</span></small></div>
 <div class="metric good"><div class="metric-label" data-i="healthy">Healthy</div><strong id="healthy">0</strong><small data-i="verified">Valid and trusted</small></div>
 <div class="metric warn"><div class="metric-label" data-i="warning">Expiring soon</div><strong id="warning">0</strong><small data-i="threshold">Within alert threshold</small></div>
 <div class="metric bad"><div class="metric-label" data-i="issues">Needs attention</div><strong id="issues">0</strong><small data-i="issuesSub">Expiry, trust or connection</small></div>
 </section>
 <section class="panel">
-<div class="panel-head"><div><h2 data-i="targets">Monitored endpoints</h2><p id="sync" aria-live="polite"></p></div><a class="ghost" href="/api/export" data-i="export">↓ Export CSV</a></div>
+<div class="panel-head">
+  <div><h2 data-i="targets">Monitored endpoints</h2><p id="sync" aria-live="polite"></p></div>
+  <div class="config-actions">
+    <a class="ghost" href="/api/export" data-i="export">↓ Export CSV</a>
+    <a class="ghost" href="/api/targets/export" data-i="configExport">↓ Targets JSON</a>
+    <button id="importTargets" class="ghost" type="button" data-i="configImport">Import JSON</button>
+    <input id="importFile" type="file" accept=".json,application/json" hidden>
+  </div>
+</div>
+<p id="offlineImportNote" class="config-note" data-i="offlineImport" hidden>JSON import requires the running app; this offline preview never reads local files.</p>
 <form id="addForm">
 <label><span data-i="host">Hostname / IP</span><input id="host" required placeholder="example.com" maxlength="253"></label>
 <label><span data-i="port">Port</span><input id="port" type="number" min="1" max="65535" value="443" required></label>
@@ -45,19 +54,23 @@
 <button class="primary" type="submit" data-i="add">+ Add target</button>
 </form>
 <div id="message" role="status" aria-live="polite"></div>
-<div class="filters"><input id="search" type="search" placeholder="Search endpoints" aria-label="Search endpoints" data-i-label="search"><select id="filter" aria-label="Filter by status" data-i-label="statusFilter"><option value="all" data-i="all">All statuses</option><option value="healthy" data-i="healthy">Healthy</option><option value="warning" data-i="warning">Expiring soon</option><option value="issues" data-i="issues">Needs attention</option><option value="pending" data-i="pending">Pending</option></select></div>
+<div class="filters"><input id="search" type="search" placeholder="Search endpoints" aria-label="Search endpoints" data-i-label="search"><select id="filter" aria-label="Filter by status" data-i-label="statusFilter"><option value="all" data-i="all">All statuses</option><option value="healthy" data-i="healthy">Healthy</option><option value="warning" data-i="warning">Expiring soon</option><option value="issues" data-i="issues">Needs attention</option><option value="pending" data-i="pending">Pending</option><option value="paused" data-i="paused">Paused</option></select></div>
 <div class="table-wrap"><table aria-label="Monitored endpoints" data-i-label="targets"><thead><tr><th scope="col" data-i="endpoint">Endpoint</th><th scope="col" data-i="status">Status</th><th scope="col" data-i="remaining">Days left</th><th scope="col" data-i="expiry">Expiry UTC</th><th scope="col" data-i="trust">Trust</th><th scope="col" data-i="actions">Actions</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div id="empty" class="empty"><h3 data-i="empty">No endpoints yet</h3><p data-i="emptySub">Add a hostname to begin checking its TLS certificate.</p></div>
 </section>
 <section class="panel event-panel" aria-label="Certificate history" data-i-label="history">
 <div class="panel-head"><div><h2 data-i="history">Certificate history &amp; alerts</h2><p data-i="historyIntro">Events are saved locally while the monitor is running, even if this tab is closed.</p></div><a class="ghost" href="/api/history/export" data-i="historyExport">↓ History CSV</a></div>
-<div class="event-controls"><div class="event-chips"><strong id="eventTotal">0</strong><span data-i="eventsSaved">events saved</span><strong id="alertTotal" class="alert-number">0</strong><span data-i="alertsSaved">alerts</span></div><select id="eventFilter" aria-label="History filter" data-i-label="historyFilter"><option value="all" data-i="allEvents">All events</option><option value="alerts" data-i="onlyAlerts">Alerts only</option><option value="certificate_changed" data-i="onlyChanges">Certificate changes</option></select></div>
+<div class="event-controls"><div class="event-chips"><strong id="eventTotal">0</strong><span data-i="eventsSaved">events saved</span><strong id="alertTotal" class="alert-number">0</strong><span data-i="alertsSaved">alerts</span></div><div class="history-filters">
+  <select id="eventTarget" aria-label="History target" data-i-label="historyTarget"><option value="all" data-i="allTargets">All targets</option></select>
+  <select id="eventWindow" aria-label="History period" data-i-label="historyPeriod"><option value="all" data-i="allDates">Any date</option><option value="day" data-i="lastDay">Last 24 hours</option><option value="week" data-i="lastWeek">Last 7 days</option><option value="month" data-i="lastMonth">Last 30 days</option></select>
+  <select id="eventFilter" aria-label="History filter" data-i-label="historyFilter"><option value="all" data-i="allEvents">All events</option><option value="alerts" data-i="onlyAlerts">Alerts only</option><option value="certificate_changed" data-i="onlyChanges">Certificate changes</option></select>
+</div></div>
 <div id="eventRows"></div>
 <div id="eventEmpty" class="empty"><h3 data-i="historyEmpty">No matching events yet</h3><p data-i="historyEmptySub">The first result, status changes and certificate fingerprint changes appear here.</p></div>
 <div class="event-footer"><span id="eventCount"></span><button id="showMore" class="ghost" data-i="moreEvents" hidden>Show more</button></div>
 </section>
 <section class="info"><div><strong data-i="principle">Inspect, don't bypass.</strong> <span data-i="principleSub">CybWatch separates certificate expiry from chain and hostname verification. An untrusted certificate is never marked healthy.</span></div></section>
-<footer><span>CybWatch 0.3.2</span><span data-i="private">Local storage; DNS and TLS reveal endpoint names to network peers.</span><span data-i="footer">Read-only TLS checks. No telemetry.</span></footer>
+<footer><span>CybWatch 0.3.3</span><span data-i="private">Local storage; DNS and TLS reveal endpoint names to network peers.</span><span data-i="footer">Read-only TLS checks. No telemetry.</span></footer>
 </div>
 </main></div>
 </body></html>

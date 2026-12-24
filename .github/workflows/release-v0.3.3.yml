@@ -1,0 +1,134 @@
+name: Release v0.3.3
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-v0.3.3.yml'
+permissions:
+  contents: read
+concurrency:
+  group: release-v0.3.3
+  cancel-in-progress: false
+jobs:
+  test:
+    uses: ./.github/workflows/tests.yml
+  package:
+    uses: ./.github/workflows/windows.yml
+  publish:
+    needs: [test, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: CybWatch-Windows-x64
+          path: release-input
+      - name: Prepare and validate release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          cd release-input
+          test -s CybWatch-Windows-x64.exe
+          test -s SHA256SUMS.txt
+          python - <<'PYMANIFEST'
+          import re
+          from pathlib import Path
+          manifest=Path('SHA256SUMS.txt').read_text()
+          assert re.fullmatch(r'[0-9a-f]{64} [ *]CybWatch-Windows-x64[.]exe\n?',manifest)
+          PYMANIFEST
+          sha256sum -c SHA256SUMS.txt
+          python -c "from pathlib import Path; assert Path('CybWatch-Windows-x64.exe').read_bytes()[:2] == b'MZ'"
+          cp CybWatch-Windows-x64.exe ../release-assets/
+          cp SHA256SUMS.txt ../release-assets/CybWatch-Windows-x64-SHA256SUMS.txt
+          cd ..
+          test -s release-input/CybWatch-Third-Party-Licenses.zip
+          cp release-input/CybWatch-Third-Party-Licenses.zip release-assets/
+          python - <<'PYBUILD'
+          import hashlib, json, os, zipfile
+          from pathlib import Path
+          def measure(path):
+              assert path.is_file() and not path.is_symlink()
+              return {"name":path.name,"size":path.stat().st_size,"sha256":hashlib.sha256(path.read_bytes()).hexdigest()}
+          env=json.loads(Path('release-input/BUILD-ENVIRONMENT.json').read_text(encoding='utf-8-sig'))
+          assert env['format']==2 and env['project']=='CybWatch'
+          assert env['source_commit']==os.environ['GITHUB_SHA']
+          assert env['ci']['repository']==os.environ['GITHUB_REPOSITORY']
+          assert str(env['ci']['run_id'])==os.environ['GITHUB_RUN_ID']
+          assert str(env['ci']['run_attempt'])==os.environ['GITHUB_RUN_ATTEMPT']
+          assert env['artifact']==measure(Path('release-input/CybWatch-Windows-x64.exe'))
+          archive=Path('release-input/CybWatch-Third-Party-Licenses.zip')
+          assert env['notice_archive']==measure(archive)
+          with zipfile.ZipFile(archive) as z:
+              infos=z.infolist()
+              assert len(infos)<=4097 and len({i.filename.casefold() for i in infos})==len(infos)
+              assert all(0<i.file_size<=16*1024*1024 for i in infos)
+              assert sum(i.file_size for i in infos)<=100*1024*1024
+              manifest=json.loads(z.read('NOTICE-MANIFEST.json'))
+              entries=manifest['files']
+              assert len(entries)<=4096 and len({e['path'].casefold() for e in entries})==len(entries)
+              assert z.testzip() is None
+              assert {i.filename for i in infos}=={e['path'] for e in entries}|{'NOTICE-MANIFEST.json'}
+              assert any(e['path']=='project/LICENSE' for e in entries)
+              assert any(e['source']=='CPython' for e in entries)
+              packages={p['name']:p for p in manifest['packages']}
+              assert packages['pyinstaller']['bootloader_exception_text_found'] is True
+              assert all(packages[name]['license_files']>0 for name in ['cryptography', 'cffi', 'pycparser'])
+              for e in entries:
+                  data=z.read(e['path'])
+                  assert len(data)==e['size'] and hashlib.sha256(data).hexdigest()==e['sha256']
+          PYBUILD
+          cp release-input/BUILD-ENVIRONMENT.json release-assets/CybWatch-Windows-BUILD-ENVIRONMENT.json
+          ls -l release-assets
+      - name: Publish new prerelease only after every required check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: 'v0.3.3'
+          RELEASE_NOTES: 'release-notes/v0.3.3.md'
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_REPOSITORY" = CybSpark/CybWatch
+          test -s "$RELEASE_NOTES"
+          # Refuse to replace an existing release or tag.
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to overwrite.' >&2
+            exit 1
+          fi
+          existing=$(git ls-remote --tags origin "refs/tags/$RELEASE_TAG")
+          test -z "$existing"
+          gh release create "$RELEASE_TAG" release-assets/* --target "$GITHUB_SHA" --title "CybWatch 0.3.3" --notes-file "$RELEASE_NOTES" --prerelease --draft
+          gh release view "$RELEASE_TAG" --json isDraft,isPrerelease,tagName,targetCommitish,assets > release-receipt.json
+          python - <<'PYVERIFY'
+          import json, os, hashlib
+          from pathlib import Path
+          receipt=json.loads(Path('release-receipt.json').read_text())
+          assert receipt['isDraft'] and receipt['isPrerelease']
+          assert receipt['tagName']==os.environ['RELEASE_TAG']
+          assert receipt['targetCommitish']==os.environ['GITHUB_SHA']
+          want={p.name:p.stat().st_size for p in Path('release-assets').iterdir() if p.is_file()}
+          actual={a['name']:a['size'] for a in receipt['assets']}
+          assert want==actual, (want,actual)
+          for asset in receipt['assets']:
+              expected='sha256:'+hashlib.sha256((Path('release-assets')/asset['name']).read_bytes()).hexdigest()
+              assert asset.get('digest')==expected, 'Release asset digest missing or different: '+asset['name']
+          PYVERIFY
+          gh release edit "$RELEASE_TAG" --draft=false --prerelease
+          test "$(git ls-remote --tags origin "refs/tags/$RELEASE_TAG" | cut -f1)" = "$GITHUB_SHA"
+          gh release view "$RELEASE_TAG" --json tagName,isDraft,isPrerelease,url,assets > release-public.json
+          python - <<'PYPUBLIC'
+          import json, os
+          from pathlib import Path
+          draft=json.loads(Path('release-receipt.json').read_text())
+          public=json.loads(Path('release-public.json').read_text())
+          assert public['tagName']==os.environ['RELEASE_TAG'] and not public['isDraft'] and public['isPrerelease']
+          def assets(receipt): return {a['name']:(a['size'],a['digest']) for a in receipt['assets']}
+          assert assets(public)==assets(draft)
+          print(json.dumps(public,separators=(',',':')))
+          PYPUBLIC

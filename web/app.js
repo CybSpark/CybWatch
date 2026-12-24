@@ -1,6 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const offlineDemo = document.querySelector('meta[name="cybwatch-offline-demo"]').content === "true";
+const MAX_CONFIG_BYTES = 128 * 1024;
 const SESSION_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 let token = "";
 function consumeSessionLink() {
@@ -26,10 +27,28 @@ Object.assign(en,{history:"Certificate history & alerts",historyIntro:"Events ar
 Object.assign(ru,{history:"История сертификатов и оповещения",historyIntro:"События сохраняются локально, пока монитор работает, даже при закрытой вкладке.",historyExport:"↓ История CSV",eventsSaved:"событий",alertsSaved:"оповещений",allEvents:"Все события",onlyAlerts:"Только оповещения",onlyChanges:"Изменения сертификатов",historyEmpty:"Пока нет подходящих событий",historyEmptySub:"Здесь появятся первые результаты, изменения статуса и отпечатков сертификатов.",moreEvents:"Показать ещё",first_check:"Первая проверка",status_changed:"Изменение статуса",certificate_changed:"Изменение сертификата",alert:"Внимание",eventInfo:"Событие",eventLimit:"Хранятся последние 500 событий",showing:"Показано",of:"из",certificateObserved:"Получен недоверенный сертификат",certificateVerified:"Получен доверенный сертификат",fingerprint:"SHA-256",previous:"Было",newValue:"Стало",additionalEvents:"новых событий; см. локальный журнал"});
 Object.assign(en,{sessionTitle:"Open your local session",sessionHelp:"Open the private dashboard link shown in the CybWatch console, or enter its session key. Do not share the link or key.",sessionKey:"Session key",sessionOpen:"Open session",sessionError:"Invalid or expired session key. Use the link from the running CybWatch console."});
 Object.assign(ru,{sessionTitle:"Открыть локальную сессию",sessionHelp:"Откройте частную ссылку, указанную в консоли запущенного CybWatch, или введите ключ сессии. Не передавайте ссылку и ключ другим.",sessionKey:"Ключ сессии",sessionOpen:"Открыть сессию",sessionError:"Ключ сессии недействителен или устарел. Используйте ссылку из консоли запущенного CybWatch."});
-let targets=[],events=[],seenEvents=new Set(),ready=false,notifications=false,interval=900,lastSync=null,loading=false,eventLimit=20;
+Object.assign(en,{
+ paused:"Paused",pause:"Pause",resume:"Resume",pausedDone:"Target paused.",resumedDone:"Target resumed. Checking…",lastObserved:"Last observed",noLast:"No previous check",awaitingRefresh:"Awaiting fresh check",
+ configExport:"↓ Targets JSON",configImport:"Import JSON",offlineImport:"JSON import requires the running app; this offline preview never reads local files.",
+ importConfirm:"Merge this target configuration? Active new targets will be checked. Import only authorized endpoints; existing duplicates stay unchanged.",
+ importSize:"Select a nonempty JSON file up to 128 KiB.",imported:"Added",duplicatesSkipped:"existing duplicates skipped",
+ allTargets:"All targets",historyTarget:"History target",historyPeriod:"History period",allDates:"Any date",lastDay:"Last 24 hours",lastWeek:"Last 7 days",lastMonth:"Last 30 days"
+});
+Object.assign(ru,{
+ paused:"На паузе",pause:"Пауза",resume:"Возобновить",pausedDone:"Мониторинг адреса приостановлен.",resumedDone:"Мониторинг возобновлён. Проверяем…",lastObserved:"Последняя проверка",noLast:"Проверок ещё не было",awaitingRefresh:"Ожидается новая проверка",
+ configExport:"↓ Адреса JSON",configImport:"Импорт JSON",offlineImport:"Импорт JSON доступен в запущенной программе; автономное демо не читает локальные файлы.",
+ importConfirm:"Добавить адреса из этого JSON? Новые активные адреса будут проверены. Импортируйте только разрешённые для мониторинга адреса; существующие дубликаты не изменятся.",
+ importSize:"Выберите непустой JSON-файл до 128 КиБ.",imported:"Добавлено",duplicatesSkipped:"существующих дубликатов пропущено",
+ allTargets:"Все адреса",historyTarget:"Адрес в истории",historyPeriod:"Период истории",allDates:"За всё время",lastDay:"Последние 24 часа",lastWeek:"Последние 7 дней",lastMonth:"Последние 30 дней"
+});
+en.historyIntro+=" History CSV contains all retained events.";
+ru.historyIntro+=" CSV содержит все сохранённые события.";
+en.checkAll="Check active targets";ru.checkAll="Проверить активные";
+let targets=[],events=[],seenEvents=new Set(),ready=false,notifications=false,interval=900,lastSync=null,loading=false,eventLimit=20,historyTargetSignature="";
 const tr=k=>(language==="ru"?ru:en)[k]||k;
-const issue=s=>!["healthy","warning","pending"].includes(s);
-const status=t=>t.result?.status||"pending";
+const issue=s=>!["healthy","warning","pending","paused"].includes(s);
+const status=t=>t.paused?"paused":(t.awaiting_refresh?"pending":(t.result?.status||"pending"));
+const endpointText=t=>(t.host.includes(":")?"["+t.host+"]":t.host)+":"+t.port;
 function translate(){document.documentElement.lang=language;document.querySelectorAll("[data-i]").forEach(el=>{el.textContent=tr(el.dataset.i)});document.querySelectorAll("[data-i-label]").forEach(el=>{el.setAttribute("aria-label",tr(el.dataset.iLabel))});$("lang").setAttribute("aria-label",tr("changeLanguage"));$("lang").textContent=language==="en"?"RU":"EN";$("search").placeholder=tr("search");render()}
 function notifyText(s,error=false){$("message").textContent=s;$("message").classList.toggle("error",error)}
 async function api(url, method="GET", body) {
@@ -38,12 +57,13 @@ async function api(url, method="GET", body) {
   if(r.status===403){if(token===sentToken)forgetSession();throw Error(tr("sessionError"))}
   let j=await r.json();if(!r.ok)throw Error(j.error||tr("requestError"));return j;
 }
-function exportCsv(selector,path,baseName) {
+function downloadReport(selector,path,baseName) {
   document.querySelector(selector).addEventListener("click", async event => {
     event.preventDefault();
     try {
-      const r=await fetch(path,{headers:{"X-CybWatch-Token":token}});
-      if(r.status===403){forgetSession();throw Error(tr("sessionError"))}
+      const sentToken=token;
+      const r=await fetch(path,{headers:{"X-CybWatch-Token":sentToken}});
+      if(r.status===403){if(token===sentToken)forgetSession();throw Error(tr("sessionError"))}
       if(!r.ok)throw Error(tr("requestError"));
       const name=/filename="([^"]+)"/.exec(r.headers.get("Content-Disposition")||"")?.[1]||baseName;
       const link=document.createElement("a");
@@ -52,13 +72,37 @@ function exportCsv(selector,path,baseName) {
     } catch(e) {notifyText(e.message,true)}
   });
 }
-exportCsv('[data-i="export"]',"/api/export","cybwatch.csv");
-exportCsv('[data-i="historyExport"]',"/api/history/export","cybwatch-history.csv");
+downloadReport('[data-i="export"]',"/api/export","cybwatch.csv");
+downloadReport('[data-i="historyExport"]',"/api/history/export","cybwatch-history.csv");
+downloadReport('[data-i="configExport"]',"/api/targets/export","cybwatch-targets.json");
+async function importConfig(file) {
+  const sentToken=token;
+  const r=await fetch("/api/targets/import",{method:"POST",headers:{"X-CybWatch-Token":sentToken,"Content-Type":"application/json"},body:file});
+  if(r.status===403){if(token===sentToken)forgetSession();throw Error(tr("sessionError"))}
+  const result=await r.json();
+  if(!r.ok)throw Error(result.error||tr("requestError"));
+  return result;
+}
 function elem(tag,text,cls){let n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 function td(trNode,text){const n=elem("td",text);trNode.append(n);return n}
 function date(value){return value?new Date(value).toISOString().slice(0,10):"—"}
 function renderHistory(){
- const filter=$("eventFilter").value,shown=events.slice().reverse().filter(e=>filter==="all"||(filter==="alerts"?e.alert:e.kind===filter));
+ const targetFilter=$("eventTarget"),prior=targetFilter.value;
+ const signature=JSON.stringify([language,...targets.map(t=>[t.id,t.label,t.host,t.port])]);
+ if(signature!==historyTargetSignature){
+   historyTargetSignature=signature;
+   const option=elem("option",tr("allTargets"));option.value="all";
+   targetFilter.replaceChildren(option);
+   for(const target of targets){const choice=elem("option",(target.label?target.label+" · ":"")+endpointText(target));choice.value=target.id;targetFilter.append(choice)}
+   targetFilter.value=targets.some(t=>t.id===prior)?prior:"all";
+ }
+ const filter=$("eventFilter").value,windowName=$("eventWindow").value;
+ const periods={day:86400000,week:7*86400000,month:30*86400000};
+ const cutoff=periods[windowName]?Date.now()-periods[windowName]:null;
+ const shown=events.slice().reverse().filter(e=>
+   (filter==="all"||(filter==="alerts"?e.alert:e.kind===filter))
+   &&(targetFilter.value==="all"||e.target_id===targetFilter.value)
+   &&(cutoff===null||Date.parse(e.checked_at)>=cutoff));
  $("eventTotal").textContent=events.length;$("alertTotal").textContent=events.filter(e=>e.alert).length;
  $("eventEmpty").hidden=shown.length>0;
  const box=$("eventRows");box.replaceChildren();
@@ -83,7 +127,8 @@ function renderHistory(){
 function render(){
   const counter={healthy:0,warning:0,issues:0};
   for(const t of targets){const s=status(t);if(s==="healthy")counter.healthy++;else if(s==="warning")counter.warning++;else if(issue(s))counter.issues++}
-  $("total").textContent=targets.length;for(const k of Object.keys(counter))$(k).textContent=counter[k];
+  $("total").textContent=targets.length;$("pausedCount").textContent=tr("paused")+": "+targets.filter(t=>t.paused).length;
+  for(const k of Object.keys(counter))$(k).textContent=counter[k];
   $("sync").textContent=lastSync?tr("updated")+" "+interval+" "+tr("seconds")+" "+lastSync.toLocaleTimeString():"";
   const f=$("filter").value,q=$("search").value.toLowerCase().trim();
   const shown=targets.filter(t=>(f==="all"||(f==="issues"?issue(status(t)):status(t)===f))&&(!q||[t.host,t.label].some(v=>v.toLowerCase().includes(q))));
@@ -94,12 +139,13 @@ function render(){
   for(const t of shown){
     const r=t.result||{},s=status(t),row=elem("tr");
     let col=td(row);col.append(elem("strong",t.label||t.host),elem("small",(t.host.includes(":")?"["+t.host+"]":t.host)+":"+t.port));if(r.issuer){const x=elem("small",r.issuer);x.title=r.issuer;col.append(x)}
-    col=td(row);col.append(elem("span","● "+tr(s),"badge "+s));if(r.error){let d=elem("small",r.error);d.title=r.error;col.append(d)}
+    col=td(row);col.append(elem("span","● "+tr(s),"badge "+s));if(t.paused||t.awaiting_refresh){const last=r.status?tr("lastObserved")+": "+tr(r.status):tr("noLast");col.append(elem("small",t.awaiting_refresh?tr("awaitingRefresh")+" · "+last:last));}if(r.error){let d=elem("small",r.error);d.title=r.error;col.append(d)}
     td(row,r.days??"—");td(row,date(r.expires_at));td(row,r.checked_at?tr(r.trusted?"yes":"no"):"—");
     col=td(row);const actions=elem("div",undefined,"table-actions");
-    const check=elem("button",tr("check"));check.addEventListener("click",()=>perform("/api/check/"+t.id,"POST",tr("queued")));
+    const check=elem("button",tr("check"));check.disabled=Boolean(t.paused);check.addEventListener("click",()=>perform("/api/check/"+t.id,"POST",tr("queued")));
+    const toggle=elem("button",tr(t.paused?"resume":"pause"));toggle.addEventListener("click",()=>perform("/api/targets/"+t.id+"/"+(t.paused?"resume":"pause"),"POST",tr(t.paused?"resumedDone":"pausedDone")));
     const del=elem("button",tr("remove"),"del");del.addEventListener("click",()=>{if(confirm(tr("confirm")))perform("/api/targets/"+t.id,"DELETE",tr("removed"))});
-    actions.append(check,del);col.append(actions);Array.from(row.cells).forEach((cell,index)=>{cell.dataset.label=tr(["endpoint","status","remaining","expiry","trust","actions"][index])});rows.append(row);
+    actions.append(check,toggle,del);col.append(actions);Array.from(row.cells).forEach((cell,index)=>{cell.dataset.label=tr(["endpoint","status","remaining","expiry","trust","actions"][index])});rows.append(row);
   }
   renderHistory();
 }
@@ -125,7 +171,23 @@ async function load(){
 async function perform(path,method,message,body){try{await api(path,method,body);notifyText(message);while(loading)await new Promise(resolve=>setTimeout(resolve,25));await load();return true}catch(e){notifyText(e.message,true);return false}}
 $("addForm").addEventListener("submit",async e=>{e.preventDefault();const button=e.target.querySelector("button");button.disabled=true;const ok=await perform("/api/targets","POST",tr("added"),{host:$("host").value,port:Number($("port").value),label:$("label").value,warn_days:Number($("days").value)});if(ok)e.target.reset();button.disabled=false});
 $("refresh").addEventListener("click",()=>perform("/api/check","POST",tr("queued")));
-$("eventFilter").addEventListener("change",()=>{eventLimit=20;renderHistory()});
+$("importTargets").addEventListener("click",()=>{if(!offlineDemo)$("importFile").click()});
+$("importFile").addEventListener("change",async()=>{
+  if(offlineDemo){$("importFile").value="";return}
+  const file=$("importFile").files[0];$("importFile").value="";
+  if(!file)return;
+  if(file.size<1||file.size>MAX_CONFIG_BYTES){notifyText(tr("importSize"),true);return}
+  if(!confirm(tr("importConfirm")))return;
+  $("importTargets").disabled=true;
+  try{
+    const result=await importConfig(file);
+    notifyText(tr("imported")+": "+result.added+" · "+result.skipped+" "+tr("duplicatesSkipped"));
+    while(loading)await new Promise(resolve=>setTimeout(resolve,25));
+    await load();
+  }catch(e){notifyText(e.message,true)}
+  finally{$("importTargets").disabled=false}
+});
+for(const id of ["eventFilter","eventTarget","eventWindow"])$(id).addEventListener("change",()=>{eventLimit=20;renderHistory()});
 $("showMore").addEventListener("click",()=>{eventLimit+=20;renderHistory()});
 $("search").addEventListener("input",render);$("filter").addEventListener("change",render);
 $("lang").addEventListener("click",()=>{language=language==="en"?"ru":"en";try{localStorage.setItem("cybwatch-language",language)}catch{};translate()});
@@ -148,7 +210,7 @@ $("sessionForm").addEventListener("submit",event=>{
   load();
 });
 translate();
-if(offlineDemo){$("workspace").hidden=false;$("sessionGate").hidden=true;load()}
+if(offlineDemo){$("workspace").hidden=false;$("sessionGate").hidden=true;$("importTargets").disabled=true;$("importFile").disabled=true;$("offlineImportNote").hidden=false;load()}
 else {
   $("sessionGate").hidden=false;$("notify").disabled=true;load();
   window.addEventListener("hashchange",()=>{if(consumeSessionLink())load()});

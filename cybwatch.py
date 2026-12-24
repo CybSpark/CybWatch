@@ -13,6 +13,7 @@ import os
 import re
 import queue
 import stat
+import sys
 import secrets
 import socket
 import ssl
@@ -33,7 +34,11 @@ WEB = Path(__file__).parent / "web"
 TIMEOUT = 8
 MAX_TARGETS = 100
 MAX_EVENTS = 500
-VERSION = "0.3.2"
+VERSION = "0.3.3"
+CONFIG_FORMAT = "cybwatch-targets"
+CONFIG_VERSION = 1
+MAX_IMPORT_BYTES = 128 * 1024
+CONFIG_FIELDS = ("host", "port", "label", "warn_days", "paused")
 PROBE_WORKERS = 5
 MAX_HTTP_WORKERS = 16
 HTTP_DEADLINE = 20
@@ -281,6 +286,67 @@ def validate_certificate(cert):
         raise ValueError("Invalid stored previous certificate.")
 
 
+def parse_json(raw):
+    """Reject duplicate object keys, non-finite constants and invalid UTF-8."""
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate JSON field.")
+            result[key] = value
+        return result
+
+    def reject_constant(value):
+        raise ValueError("Invalid JSON constant.")
+
+    try:
+        return json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique_object,
+                          parse_constant=reject_constant)
+    except (UnicodeError, RecursionError) as exc:
+        raise ValueError("Invalid UTF-8 JSON document.") from exc
+
+
+def target_config(data, *, strict=False):
+    """Return only the validated configuration fields; never accept runtime state."""
+    if not isinstance(data, dict):
+        raise ValueError("Expected a target object.")
+    if strict and set(data) != set(CONFIG_FIELDS):
+        raise ValueError("Target entries must contain only host, port, label, warn_days and paused.")
+    if strict and type(data.get("port")) is not int:
+        raise ValueError("Target port must be an integer.")
+    host, port = normalize(data.get("host"), data.get("port", 443))
+    label, days, paused = data.get("label", ""), data.get("warn_days", 30), data.get("paused", False)
+    if not isinstance(label, str) or len(label) > 80 or has_control(label):
+        raise ValueError("Label must be 80 characters or less, without control characters.")
+    if type(days) is not int or not 1 <= days <= 365:
+        raise ValueError("Warning threshold must be 1–365 days.")
+    if type(paused) is not bool:
+        raise ValueError("Paused must be true or false.")
+    return dict(host=host, port=port, label=label.strip(), warn_days=days, paused=paused)
+
+
+def validate_config(document, *, demo=False):
+    if (not isinstance(document, dict) or set(document) != {"format", "schema_version", "demo", "targets"}
+            or document["format"] != CONFIG_FORMAT or type(document["schema_version"]) is not int
+            or document["schema_version"] != CONFIG_VERSION or type(document["demo"]) is not bool):
+        raise ValueError("Invalid CybWatch targets configuration format.")
+    if document["demo"] != demo:
+        raise ValueError("Demo configurations can only be imported in demo mode, and real configurations only in the monitor.")
+    if not isinstance(document["targets"], list) or len(document["targets"]) > MAX_TARGETS:
+        raise ValueError(f"Configuration may contain at most {MAX_TARGETS} target entries.")
+    validated, seen = [], set()
+    for data in document["targets"]:
+        target = target_config(data, strict=True)
+        if demo and not target["host"].endswith(".test"):
+            raise ValueError("Demo mode accepts only synthetic .test hostnames.")
+        endpoint = (target["host"], target["port"])
+        if endpoint in seen:
+            raise ValueError("Duplicate endpoint in the import file; no targets imported.")
+        seen.add(endpoint)
+        validated.append(target)
+    return validated
+
+
 def validate_target(target):
     if not isinstance(target, dict) or not isinstance(target.get("id"), str) or not re.fullmatch(r"[0-9a-f]{16}", target["id"]):
         raise ValueError("Invalid stored target ID.")
@@ -292,6 +358,11 @@ def validate_target(target):
         raise ValueError("Invalid stored label.")
     if type(target.get("warn_days")) is not int or not 1 <= target["warn_days"] <= 365:
         raise ValueError("Invalid stored warning threshold.")
+    if type(target.get("paused", False)) is not bool:
+        raise ValueError("Invalid stored pause state.")
+    if (type(target.get("awaiting_refresh", False)) is not bool
+            or target.get("paused", False) and target.get("awaiting_refresh", False)):
+        raise ValueError("Invalid stored refresh state.")
     validate_result(target.get("result"))
     validate_certificate(target.get("last_certificate"))
 
@@ -324,6 +395,9 @@ class Store:
         self.path = Path(path).absolute()
         self.lock = threading.RLock()
         self.items = {}
+        # Process-local observation generations are not persisted or exported.
+        self.revisions = {}
+        self.revision_counter = 0
         self.events = []
         self.ensure_directory()
         if self.path.is_symlink() or self.path.exists():
@@ -339,7 +413,10 @@ class Store:
                 if item["id"] in self.items or (item["host"], item["port"]) in endpoints:
                     raise ValueError("Duplicate stored target.")
                 endpoints.add((item["host"], item["port"]))
+                item.setdefault("paused", False)
+                item.setdefault("awaiting_refresh", False)
                 self.items[item["id"]] = item
+                self.revisions[item["id"]] = self._next_revision()
                 if "last_certificate" not in item:
                     item["last_certificate"] = self.certificate(item.get("result") or {})
             ids = set()
@@ -377,9 +454,7 @@ class Store:
         if len(raw) > MAX_STORE_BYTES:
             raise ValueError("Storage file exceeds size limit.")
         try:
-            def reject_constant(value):
-                raise ValueError("Invalid JSON constant.")
-            return json.loads(raw.decode("utf-8"), parse_constant=reject_constant)
+            return parse_json(raw)
         except (ValueError, UnicodeError, RecursionError) as exc:
             raise ValueError("Storage file is invalid JSON; original file left intact.") from exc
 
@@ -388,7 +463,7 @@ class Store:
         if self.path.is_symlink():
             raise ValueError("Refusing symbolic-link data file.")
         data = json.dumps({"targets": list(self.items.values()), "events": self.events},
-                          ensure_ascii=False, indent=2).encode("utf-8")
+                          ensure_ascii=False, allow_nan=False, indent=2).encode("utf-8")
         if len(data) > MAX_STORE_BYTES:
             raise ValueError("Storage size limit reached.")
         # mkstemp uses an unpredictable exclusive file, 0600 on POSIX.
@@ -446,31 +521,102 @@ class Store:
         LOG.info("%r:%s %s: %s -> %s", item["host"], item["port"], kind,
                  previous_status, result["status"])
 
-    def add(self, data):
-        if not isinstance(data, dict):
-            raise ValueError("Expected an object.")
-        host, port = normalize(data.get("host"), data.get("port", 443))
-        label = data.get("label", "")
-        days = data.get("warn_days", 30)
-        if not isinstance(label, str) or len(label) > 80 or has_control(label):
-            raise ValueError("Label must be 80 characters or less, without control characters.")
-        if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 365:
-            raise ValueError("Warning threshold must be 1–365 days.")
+    def _next_revision(self):
+        # Even a theoretically reused target ID must not inherit an older job.
+        self.revision_counter += 1
+        return self.revision_counter
+
+    def _new_target(self, validated):
         key = secrets.token_hex(8)
+        while key in self.items:
+            key = secrets.token_hex(8)
+        item = dict(id=key, **validated, awaiting_refresh=False, result=None, last_certificate=None)
+        self.items[key] = item
+        self.revisions[key] = self._next_revision()
+        return item
+
+    def add(self, data):
+        validated = target_config(data)
         with self.lock:
-            if any(t["host"] == host and t["port"] == port for t in self.items.values()):
+            if any(t["host"] == validated["host"] and t["port"] == validated["port"]
+                   for t in self.items.values()):
                 raise ValueError("Target already exists.")
             if len(self.items) >= MAX_TARGETS:
                 raise ValueError(f"Limit of {MAX_TARGETS} targets reached.")
-            target = dict(id=key, host=host, port=port, label=label.strip(),
-                          warn_days=days, result=None, last_certificate=None)
-            self.items[key] = target
+            target = self._new_target(validated)
             try:
                 self.save()
             except Exception:
-                del self.items[key]
+                del self.items[target["id"]]
+                del self.revisions[target["id"]]
                 raise
             return dict(target)
+
+    def export_config(self, *, demo=False):
+        with self.lock:
+            return dict(format=CONFIG_FORMAT, schema_version=CONFIG_VERSION, demo=demo,
+                        targets=[{key: item[key] for key in CONFIG_FIELDS}
+                                 for item in self.items.values()])
+
+    def import_config(self, document, *, demo=False):
+        # Validate all entries before the first state change; under the same
+        # storage lock check duplicates/capacity and save a single transaction.
+        validated = validate_config(document, demo=demo)
+        with self.lock:
+            existing = {(t["host"], t["port"]) for t in self.items.values()}
+            additions = [t for t in validated if (t["host"], t["port"]) not in existing]
+            if len(self.items) + len(additions) > MAX_TARGETS:
+                raise ValueError(f"Import would exceed the limit of {MAX_TARGETS} targets; no targets imported.")
+            ids = []
+            try:
+                for target in additions:
+                    ids.append(self._new_target(target)["id"])
+                if ids:
+                    self.save()
+            except Exception:
+                for key in ids:
+                    del self.items[key]
+                    del self.revisions[key]
+                raise
+            return {"ids": ids, "skipped": len(validated) - len(additions)}
+
+    def set_paused(self, key, paused):
+        if type(paused) is not bool:
+            raise ValueError("Paused must be true or false.")
+        with self.lock:
+            item = self.items.get(key)
+            if not item:
+                return False
+            if item["paused"] == paused:
+                return True
+            old_revision, old_paused = self.revisions[key], item["paused"]
+            old_refresh = item["awaiting_refresh"]
+            item["paused"] = paused
+            # A resumed target retains its historical observation, but it no
+            # longer represents current health until this generation commits.
+            item["awaiting_refresh"] = not paused
+            self.revisions[key] = self._next_revision()
+            try:
+                self.save()
+            except Exception:
+                item["paused"] = old_paused
+                item["awaiting_refresh"] = old_refresh
+                self.revisions[key] = old_revision
+                raise
+            return True
+
+    def probe_targets(self):
+        # Only send immutable probe inputs to the bounded worker queue.
+        with self.lock:
+            return [dict(id=key, host=t["host"], port=t["port"], warn_days=t["warn_days"],
+                         revision=self.revisions[key])
+                    for key, t in self.items.items() if not t["paused"]]
+
+    def probe_current(self, key, revision=None):
+        with self.lock:
+            item = self.items.get(key)
+            return bool(item and not item["paused"] and
+                        (revision is None or self.revisions[key] == revision))
 
     def remove(self, key):
         with self.lock:
@@ -478,19 +624,23 @@ class Store:
                 return False
             previous_events = self.events
             previous_item = self.items.pop(key)
+            previous_revision = self.revisions.pop(key)
             self.events = [event for event in self.events if event["target_id"] != key]
             try:
                 self.save()
             except Exception:
                 self.items[key] = previous_item
+                self.revisions[key] = previous_revision
                 self.events = previous_events
                 raise
             return True
 
-    def update_result(self, key, result):
+    def update_result(self, key, result, revision=None):
         with self.lock:
             item = self.items.get(key)
-            if not item:
+            if (not item or item["paused"]
+                    or (revision is not None and self.revisions[key] != revision)
+                    or (item["awaiting_refresh"] and revision is None)):
                 return
             validate_result(result)
             previous_item = dict(item)
@@ -505,6 +655,7 @@ class Store:
                 self.event(item, result, "certificate_changed", previous,
                            previous_cert=previous_cert, cert=cert)
             item["result"] = result
+            item["awaiting_refresh"] = False
             if cert:
                 item["last_certificate"] = cert
             try:
@@ -529,30 +680,38 @@ class Monitor:
         for worker in self.workers:
             worker.start()
 
-    def queue(self, key=None):
+    @staticmethod
+    def job_key(target):
+        return target["id"], target["revision"]
+
+    def queue(self, key=None, *, keys=None):
+        selected = set(keys) if keys is not None else ({key} if key is not None else None)
         with self.condition:
             if self.stop_event.is_set():
                 return
-            targets = self.store.list()
-            live = {t["id"] for t in targets}
-            # Remove stale waiting jobs even if the caller changed the store directly.
-            removed = {t["id"] for t in self.jobs if t["id"] not in live}
-            self.jobs = deque(t for t in self.jobs if t["id"] in live)
+            targets = self.store.probe_targets()
+            live = {self.job_key(t) for t in targets}
+            # A paused, deleted or superseded revision is never a waiting job
+            # after refresh, and is rechecked just before the actual probe.
+            removed = {self.job_key(t) for t in self.jobs if self.job_key(t) not in live}
+            self.jobs = deque(t for t in self.jobs if self.job_key(t) in live)
             self.pending.difference_update(removed)
-            for t in targets:
-                k = t["id"]
-                if (key is None or k == key) and k not in self.pending:
+            for target in targets:
+                ident = self.job_key(target)
+                if (selected is None or target["id"] in selected) and ident not in self.pending:
                     if len(self.jobs) >= MAX_TARGETS:
                         break
-                    self.pending.add(k)
-                    self.jobs.append(t)
+                    self.pending.add(ident)
+                    self.jobs.append(target)
             self.condition.notify_all()
 
     def cancel(self, key):
         with self.condition:
-            if any(t["id"] == key for t in self.jobs):
-                self.jobs = deque(t for t in self.jobs if t["id"] != key)
-                self.pending.discard(key)
+            # Do not cancel a newer resume which raced after an earlier pause.
+            removed = {self.job_key(t) for t in self.jobs
+                       if t["id"] == key and not self.store.probe_current(*self.job_key(t))}
+            self.jobs = deque(t for t in self.jobs if self.job_key(t) not in removed)
+            self.pending.difference_update(removed)
 
     def worker(self):
         while True:
@@ -565,20 +724,21 @@ class Monitor:
 
     def run(self, t):
         try:
-            if self.stop_event.is_set() or not self.store.contains(t["id"]):
+            ident = self.job_key(t)
+            if self.stop_event.is_set() or not self.store.probe_current(*ident):
                 return
             if self.probe_fn is probe:
                 result = probe(t["host"], t["port"], t["warn_days"],
-                               cancelled=lambda: self.stop_event.is_set() or not self.store.contains(t["id"]))
+                               cancelled=lambda: self.stop_event.is_set() or not self.store.probe_current(*ident))
             else:
                 result = self.probe_fn(t["host"], t["port"], t["warn_days"])
             if not self.stop_event.is_set():
-                self.store.update_result(t["id"], result)
+                self.store.update_result(t["id"], result, revision=t["revision"])
         except Exception:
             LOG.exception("Probe failed")
         finally:
             with self.condition:
-                self.pending.discard(t["id"])
+                self.pending.discard(self.job_key(t))
 
     def scheduler(self):
         self.queue()
@@ -588,7 +748,7 @@ class Monitor:
     def close(self):
         self.stop_event.set()
         with self.condition:
-            self.pending.difference_update(t["id"] for t in self.jobs)
+            self.pending.difference_update(self.job_key(t) for t in self.jobs)
             self.jobs.clear()
             self.condition.notify_all()
         # Running probes have a shared deadline. Daemon workers also ensure a
@@ -621,12 +781,14 @@ def events_csv(events):
 def report_csv(targets):
     buf = io.StringIO(newline="")
     writer = csv.writer(buf)
-    writer.writerow(["label", "host", "port", "status", "days", "expiry_utc", "trusted", "issuer", "checked_at", "error"])
+    writer.writerow(["label", "host", "port", "status", "days", "expiry_utc", "trusted", "issuer", "checked_at", "error", "last_status"])
     for target in targets:
         r = target.get("result") or {}
         writer.writerow([csv_safe(value) for value in (target["label"], target["host"], target["port"],
-            r.get("status", "pending"), r.get("days"), r.get("expires_at"), r.get("trusted"),
-            r.get("issuer"), r.get("checked_at"), r.get("error"))])
+            "paused" if target.get("paused", False) else
+            "pending" if target.get("awaiting_refresh", False) else r.get("status", "pending"),
+            r.get("days"), r.get("expires_at"), r.get("trusted"),
+            r.get("issuer"), r.get("checked_at"), r.get("error"), r.get("status", "pending"))])
     return buf.getvalue()
 
 
@@ -694,6 +856,12 @@ class ThreadingHTTPServer(_ThreadingHTTPServer):
         except BaseException:
             self.slots.release()
             raise
+
+    def handle_error(self, request, client_address):
+        if isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError)):
+            LOG.debug("Local HTTP connection closed before response.")
+            return
+        super().handle_error(request, client_address)
 
     def process_request_thread(self, request, client_address):
         def expire():
@@ -769,6 +937,21 @@ class App(BaseHTTPRequestHandler):
     def json(self, code, data):
         self.send_data(code, json.dumps(data, ensure_ascii=False), "application/json; charset=utf-8")
 
+    def read_json(self, limit, *, require_mime=False):
+        lengths = self.headers.get_all("Content-Length") or []
+        if (len(lengths) != 1 or self.headers.get("Transfer-Encoding") is not None
+                or not re.fullmatch(r"[0-9]{1,6}", lengths[0])):
+            raise ValueError("Invalid request framing.")
+        length = int(lengths[0])
+        if not 1 <= length <= limit:
+            raise ValueError("Invalid request size.")
+        if require_mime and self.headers.get_content_type() != "application/json":
+            raise ValueError("Import expects an application/json file.")
+        raw = self.rfile.read(length)
+        if len(raw) != length:
+            raise ValueError("Incomplete request body.")
+        return parse_json(raw)
+
     def do_GET(self):
         if not self.local_host():
             return self.json(403, {"error": "Use localhost."})
@@ -786,6 +969,13 @@ class App(BaseHTTPRequestHandler):
         if path == "/api/targets":
             return self.json(200, {**self.server.store.snapshot(), "version": VERSION,
                                    "interval": self.server.monitor.interval, "demo": getattr(self.server, "demo", False)})
+        if path == "/api/targets/export":
+            demo = getattr(self.server, "demo", False)
+            document = self.server.store.export_config(demo=demo)
+            body = json.dumps(document, ensure_ascii=False, allow_nan=False, indent=2)
+            filename = "cybwatch-targets-DEMO.json" if demo else "cybwatch-targets.json"
+            return self.send_data(200, body, "application/json; charset=utf-8",
+                                  {"Content-Disposition": f'attachment; filename="{filename}"'})
         if path == "/api/history/export":
             return self.send_data(200, "\ufeff" + events_csv(self.server.store.snapshot()["events"]),
                                   "text/csv; charset=utf-8",
@@ -801,13 +991,7 @@ class App(BaseHTTPRequestHandler):
         try:
             path = self.route()
             if path == "/api/targets":
-                lengths = self.headers.get_all("Content-Length") or []
-                if len(lengths) != 1 or self.headers.get("Transfer-Encoding") is not None:
-                    raise ValueError("Invalid request framing.")
-                length = int(lengths[0])
-                if not 1 <= length <= 4096:
-                    raise ValueError("Invalid request size.")
-                data = json.loads(self.rfile.read(length))
+                data = self.read_json(4096)
                 if getattr(self.server, "demo", False):
                     if not isinstance(data, dict):
                         raise ValueError("Expected an object.")
@@ -815,16 +999,35 @@ class App(BaseHTTPRequestHandler):
                     if not host.endswith(".test"):
                         raise ValueError("Demo mode accepts only synthetic .test hostnames.")
                 target = self.server.store.add(data)
-                self.server.monitor.queue(target["id"])
+                if not target["paused"]:
+                    self.server.monitor.queue(target["id"])
                 return self.json(201, target)
+            if path == "/api/targets/import":
+                document = self.read_json(MAX_IMPORT_BYTES, require_mime=True)
+                result = self.server.store.import_config(document, demo=getattr(self.server, "demo", False))
+                if result["ids"]:
+                    self.server.monitor.queue(keys=result["ids"])
+                return self.json(201, {"added": len(result["ids"]), "skipped": result["skipped"]})
+            match = re.fullmatch(r"/api/targets/([0-9a-f]{16})/(pause|resume)", path)
+            if match:
+                key, operation = match.groups()
+                paused = operation == "pause"
+                if not self.server.store.set_paused(key, paused):
+                    return self.json(404, {"error": "Target not found."})
+                self.server.monitor.cancel(key)
+                if not paused:
+                    self.server.monitor.queue(key)
+                return self.json(200, {"ok": True, "paused": paused})
             if path == "/api/check":
                 self.server.monitor.queue()
                 return self.json(202, {"ok": True})
             match = re.fullmatch(r"/api/check/([0-9a-f]{16})", path)
             if match:
                 key = match.group(1)
-                if not any(t["id"] == key for t in self.server.store.list()):
+                if not self.server.store.contains(key):
                     return self.json(404, {"error": "Target not found."})
+                if not self.server.store.probe_current(key):
+                    return self.json(409, {"error": "Target is paused. Resume it before checking."})
                 self.server.monitor.queue(key)
                 return self.json(202, {"ok": True})
             return self.json(404, {"error": "Not found."})
