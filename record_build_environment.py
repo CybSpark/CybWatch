@@ -1,7 +1,8 @@
 """Create a bounded, non-secret Windows build record from installed metadata.
 
-The pip report wheel hashes describe this observed build, not a hash-pinned
-resolver. Package inventory includes build tools; it is not a full runtime SBOM.
+The fixed-command install receipt and matching pip report bind this build to
+its enforced TOFU wheel lock. This does not independently attest upstream
+hashes, the bootstrapped pip, the OS/toolchain or a complete runtime SBOM.
 """
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ import re
 import sys
 import sysconfig
 
-from build_evidence import RUNTIME, canonical, checked_distributions, read_constraints, check_runtime_inputs, sha256_file, pip_wheel_inventory
+from build_evidence import RUNTIME, BOOTSTRAP_PIP_VERSION, canonical, checked_distributions, read_constraints, check_runtime_inputs, sha256_file, verify_install_receipt
 
 
 def installed_inventory(distributions):
@@ -51,6 +52,8 @@ def main():
     parser.add_argument("--artifact", required=True, type=Path)
     parser.add_argument("--notice-archive", required=True, type=Path)
     parser.add_argument("--pip-report", required=True, type=Path)
+    parser.add_argument("--lock", type=Path, default=Path("ci/windows-build-lock.txt"))
+    parser.add_argument("--install-receipt", type=Path, default=Path("pip-build-install-receipt.json"))
     parser.add_argument("--output", type=Path, default=Path("dist/BUILD-ENVIRONMENT.json"))
     parser.add_argument("--expected-python", default="3.12.10")
     args = parser.parse_args()
@@ -63,21 +66,27 @@ def main():
     if any(inventory.get(name) != version for name, version in constraints.items()):
         raise ValueError("Installed inventory differs from constrained packages")
     extra = inventory.keys() - constraints.keys() - {"pip"}
-    if extra or "pip" not in inventory:
-        raise ValueError(f"Untracked packages in clean build environment: {sorted(extra)}")
-    wheels = pip_wheel_inventory(args.pip_report, constraints)
+    if extra or inventory.get("pip") != BOOTSTRAP_PIP_VERSION:
+        raise ValueError(f"Untracked packages or unexpected CPython-provided pip in clean build environment: {sorted(extra)}")
+    receipt, wheels = verify_install_receipt(args.install_receipt, args.project, args.constraints,
+                                              args.lock, args.pip_report, os.environ)
     context = ci_context(os.environ)
     if context["ci"]["repository"] != f"CybSpark/{args.project}":
         raise ValueError("Unexpected repository for build evidence")
     project = args.project
     record = {
         **context, "format": 2, "project": project,
-        "scope": "Observed exact build environment and wheel hashes from pip install report. Not a complete runtime SBOM, hash-locked install, signed attestation or bit-for-bit reproducibility guarantee.",
+        "scope": "Exact Windows wheel versions and SHA-256 enforced using the TOFU lock and verified same-run install receipt. Not independent upstream attestation, a hash lock for CPython/bootstrap pip or OS/toolchain, a complete runtime SBOM, a signed attestation or a bit-for-bit reproducibility guarantee.",
         "python": sys.version, "platform": platform.platform(), "architecture": platform.machine(),
         "toolchain": {"python": platform.python_version(), "implementation": platform.python_implementation(),
                       "python_platform": sysconfig.get_platform(), "pip": inventory["pip"],
                       "pyinstaller": inventory["pyinstaller"]},
-        "constraints": {"name": args.constraints.name, "sha256": sha256_file(args.constraints), "hash_locked": False},
+        "constraints": {"name": args.constraints.name, "sha256": receipt["constraints_sha256"], "hash_locked": True},
+        "lock": {"name": receipt["lock_name"], "sha256": receipt["lock_sha256"], "hash_locked": True,
+                 "basis": "TOFU from verified prior successful same-run official-wheel build evidence"},
+        "install": {"method": receipt["method"], "required_flags": receipt["required_flags"],
+                    "receipt_sha256": sha256_file(args.install_receipt), "pip_report_sha256": receipt["pip_report_sha256"],
+                    "observed_wheel_count": receipt["observed_wheel_count"]},
         "packages": [{"name": name, "version": version,
                       "role": "runtime" if name in RUNTIME[project] else "build"}
                      for name, version in sorted(inventory.items())],

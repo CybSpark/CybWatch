@@ -12,6 +12,9 @@ on:
       - 'build_evidence.py'
       - 'record_build_environment.py'
       - 'ci/windows-build-constraints.txt'
+      - 'ci/windows-build-lock.txt'
+      - 'ci/.gitattributes'
+      - 'install_locked_build.py'
       - 'tests/test_build_evidence.py'
       - 'LICENSE'
       - 'collect_licenses.py'
@@ -31,23 +34,24 @@ jobs:
         with:
           python-version: '3.12.10'
           architecture: x64
-      - name: Verify version constraints and offline evidence helpers
+      - name: Verify exact version/hash lock and offline evidence helpers
         shell: pwsh
         run: |
           python -B build_evidence.py --project CybWatch
           if ($LASTEXITCODE -ne 0) { throw 'Version constraint verification failed' }
           python -B -m unittest discover -s tests -p test_build_evidence.py -v
-      - name: Create clean exact-version wheel build environment
+      - name: Create clean hash-enforced wheel build environment
         shell: pwsh
         run: |
+          if (Test-Path -LiteralPath .venv-build) { throw 'Refusing pre-existing build virtual environment' }
           python -m venv .venv-build
           if ($LASTEXITCODE -ne 0) { throw 'Clean venv creation failed' }
-          & .\.venv-build\Scripts\python.exe -m pip --isolated --disable-pip-version-check install --index-url https://pypi.org/simple --no-deps --only-binary=:all: --report pip-build-install.json -r ci/windows-build-constraints.txt
-          if ($LASTEXITCODE -ne 0) { throw 'Wheel-only exact-version install failed' }
-          # Validate non-secret wheel provenance with the base Python before running the build venv.
-          python -B build_evidence.py --project CybWatch --pip-report pip-build-install.json
-          if ($LASTEXITCODE -ne 0) { throw 'Wheel report differs from declared inputs' }
-          & .\.venv-build\Scripts\python.exe -m pip check
+          # First-party base-Python wrapper executes pip with --require-hashes --only-binary=:all: --no-deps,
+          # verifies the actual report against the committed lock, and creates a same-run install receipt.
+          python -B install_locked_build.py --project CybWatch
+          if ($LASTEXITCODE -ne 0) { throw 'Hash-enforced wheel install or receipt verification failed' }
+          & .\.venv-build\Scripts\python.exe -I -m pip check
+          if ($LASTEXITCODE -ne 0) { throw 'Locked wheel dependency graph check failed' }
       - name: Collect exact dependency, project and runtime license notices
         run: .\.venv-build\Scripts\python.exe -B collect_licenses.py --project CybWatch
       - name: Build unsigned portable executable
@@ -63,8 +67,8 @@ jobs:
       - name: Stage the notice archive without changing artifact layout
         shell: pwsh
         run: Move-Item -LiteralPath CybWatch-Third-Party-Licenses.zip -Destination dist/CybWatch-Third-Party-Licenses.zip
-      - name: Record exact build environment and observed wheel hashes
-        run: .\.venv-build\Scripts\python.exe -B record_build_environment.py --project CybWatch --artifact dist/CybWatch-Windows-x64.exe --notice-archive dist/CybWatch-Third-Party-Licenses.zip --pip-report pip-build-install.json
+      - name: Record exact build environment, enforced lock and verified receipt
+        run: .\.venv-build\Scripts\python.exe -B record_build_environment.py --project CybWatch --artifact dist/CybWatch-Windows-x64.exe --notice-archive dist/CybWatch-Third-Party-Licenses.zip --pip-report pip-build-install.json --lock ci/windows-build-lock.txt --install-receipt pip-build-install-receipt.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: CybWatch-Windows-x64

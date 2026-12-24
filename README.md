@@ -143,3 +143,5 @@ No actual infrastructure targets, credentials, or organization details are inclu
 ## Build evidence
 
 Windows releases include original discovered wheel/runtime license notices, project license, SHA-256 and an observed build environment record. The clean builder uses version-pinned Windows wheels. The evidence is not a full runtime SBOM, signed attestation or hash-locked resolver.
+
+**For subsequent Windows x64 builds (CPython 3.12.10):** ten wheel inputs are pinned by SHA-256 to the previously verified official-wheel set. CI requires those hashes and validates the actual install report. This is a trust-on-first-use lock, not an independent upstream signature; the previously published release is unchanged. Bootstrap pip, OS and compiler are outside the lock.

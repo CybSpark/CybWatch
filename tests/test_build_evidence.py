@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import tempfile
+import subprocess
 from types import SimpleNamespace
 import unittest
 import zipfile
@@ -13,6 +14,7 @@ import zipfile
 import build_evidence as evidence
 import collect_licenses as collector
 import record_build_environment as environment
+import install_locked_build as installer
 
 
 class FakeEntry:
@@ -193,6 +195,160 @@ class BuildEvidenceTest(unittest.TestCase):
         env["GITHUB_SHA"]="main"
         with self.assertRaisesRegex(ValueError, "exact GitHub source commit"):
             environment.ci_context(env)
+
+
+class HashLockTest(unittest.TestCase):
+    """Simulate only subprocess results; no actual pip/network execution."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.project = "CybWatch"
+        self.constraints = {name: "1.0" for name in sorted(evidence.RUNTIME[self.project] | evidence.BUILD)}
+        self.hashes = {name: hashlib.sha256(name.encode("ascii")).hexdigest() for name in self.constraints}
+        self.versions_path = self.root / "constraints.txt"
+        self.versions_path.write_text("\n".join(f"{n}=={v}" for n,v in self.constraints.items())+"\n", encoding="utf-8")
+        self.requirements = self.root / "requirements.txt"
+        self.requirements.write_text("cryptography==1.0\n", encoding="utf-8")
+        self.lock_path = self.root / "windows-build-lock.txt"
+        self.write_lock()
+        self.report = self.root / "report.json"
+        self.receipt = self.root / "receipt.json"
+        self.fake_python = self.root / "fake-python.exe"
+        self.env = {"GITHUB_ACTIONS":"true", "RUNNER_ENVIRONMENT":"github-hosted", "GITHUB_SHA":"a"*40,
+                    "GITHUB_RUN_ID":"123", "GITHUB_RUN_ATTEMPT":"2", "GITHUB_REPOSITORY":"CybSpark/CybWatch",
+                    "RUNNER_OS":"Windows", "RUNNER_ARCH":"X64"}
+        self.calls = []
+
+    def write_lock(self):
+        self.lock_path.write_text("# synthetic lock\n"+"\n".join(
+            f"{name}=={self.constraints[name]} --hash=sha256:{digest}" for name,digest in self.hashes.items())+"\n", encoding="ascii")
+
+    def synthetic_report(self, wrong_hash=False, wrong_filename=False):
+        entries=[]
+        for name,version in self.constraints.items():
+            wheel_name=f"{name.replace('-', '_')}-{version}-py3-none-any.whl"
+            if wrong_filename and name=="cryptography": wheel_name="unrelated-1.0-py3-none-any.whl"
+            digest=("b"*64) if wrong_hash and name=="cryptography" else self.hashes[name]
+            entries.append({"metadata":{"name":name,"version":version},"download_info":{
+                "url":"https://files.pythonhosted.org/packages/aa/"+wheel_name,
+                "archive_info":{"hashes":{"sha256":digest}}}})
+        return {"version":"1","install":entries}
+
+    def fake_run(self, args, *, check):
+        self.calls.append(args)
+        self.assertTrue(check)
+        self.assertEqual(args[0], str(self.fake_python))
+        self.assertEqual(args[1:4], ["-I", "-m", "pip"])
+        self.assertIn("--require-hashes", args)
+        self.assertIn("--only-binary=:all:", args)
+        self.assertIn("--no-deps", args)
+        self.assertEqual(args[args.index("--index-url")+1],"https://pypi.org/simple")
+        self.assertEqual(args[args.index("-r")+1],str(self.lock_path))
+        self.assertEqual(args[args.index("--report")+1],str(self.report))
+        self.report.write_text(json.dumps(self.synthetic_report()), encoding="utf-8")
+
+    def run_install(self, runner=None):
+        return installer.run_locked_install(self.project, self.fake_python, self.versions_path, self.lock_path,
+                                            self.requirements, self.report, self.receipt, self.env,
+                                            run=runner or self.fake_run)
+
+    def verify(self):
+        return evidence.verify_install_receipt(self.receipt, self.project, self.versions_path,
+                                               self.lock_path, self.report, self.env)
+
+    def test_strict_single_hash_lock_closure_and_options_rejected(self):
+        self.assertEqual(evidence.read_hash_lock(self.lock_path,self.constraints),self.hashes)
+        original=self.lock_path.read_text(encoding="ascii")
+        cases=[original+"--extra-index-url https://invalid.example\n",
+               original+f"cryptography==1.0 --hash=sha256:{self.hashes['cryptography']}\n",
+               original.replace("cryptography==1.0", "cryptography==2.0"),
+               "\n".join(x for x in original.splitlines() if not x.startswith("cryptography=="))+"\n",
+               original.replace(f"cryptography==1.0 --hash=sha256:{self.hashes['cryptography']}", "cryptography==1.0"),
+               original.replace(f"cryptography==1.0 --hash=sha256:{self.hashes['cryptography']}", f"cryptography==1.0 --hash=sha256:{self.hashes['cryptography']} --hash=sha256:{'a'*64}")]
+        for bad in cases:
+            with self.subTest(bad=bad[-72:]):
+                self.lock_path.write_text(bad, encoding="ascii")
+                with self.assertRaises(ValueError):
+                    evidence.read_hash_lock(self.lock_path,self.constraints)
+
+    def test_fixed_enforced_invocation_receipt_and_exact_report(self):
+        receipt=self.run_install()
+        self.assertEqual(len(self.calls),1)
+        self.assertIs(receipt["hash_locked"],True)
+        self.assertEqual(receipt["lock_sha256"],evidence.sha256_file(self.lock_path))
+        self.assertEqual(receipt["pip_report_sha256"],evidence.sha256_file(self.report))
+        checked,wheels=self.verify()
+        self.assertEqual(checked,receipt)
+        self.assertEqual(len(wheels),len(self.constraints))
+        self.env["GITHUB_RUN_ATTEMPT"]="3"
+        with self.assertRaisesRegex(ValueError,"receipt mismatches"):
+            self.verify()
+        self.env["GITHUB_RUN_ATTEMPT"]="2"
+        original=self.report.read_text()
+        self.report.write_text(original+"\n")
+        with self.assertRaisesRegex(ValueError,"receipt mismatches"):
+            self.verify()
+        self.report.write_text(original)
+        self.assertEqual(self.verify()[0],receipt)
+        original_lock=self.lock_path.read_text()
+        self.lock_path.write_text(original_lock+"# different bytes, same hashes\n")
+        with self.assertRaisesRegex(ValueError,"receipt mismatches"):
+            self.verify()
+        self.lock_path.write_text(original_lock)
+        actual=json.loads(self.receipt.read_text())
+        actual["required_flags"].remove("--require-hashes")
+        self.receipt.write_text(json.dumps(actual))
+        with self.assertRaisesRegex(ValueError,"receipt mismatches"):
+            self.verify()
+
+    def test_matching_unenforced_report_cannot_issue_receipt(self):
+        self.report.write_text(json.dumps(self.synthetic_report()))
+        wheels=evidence.pip_wheel_inventory(self.report,self.constraints)
+        evidence.verify_locked_wheels(wheels,self.hashes)
+        with self.assertRaisesRegex(ValueError,"receipt missing"):
+            self.verify()
+        with self.assertRaisesRegex(FileExistsError,"stale pip report"):
+            self.run_install()
+        self.assertFalse(self.calls)
+        self.assertFalse(self.receipt.exists())
+
+    def test_mismatch_and_failed_pip_cannot_issue_receipt(self):
+        def incorrect(args, *, check):
+            self.assertTrue(check)
+            self.report.write_text(json.dumps(self.synthetic_report(wrong_hash=True)))
+        with self.assertRaisesRegex(ValueError,"hash differs from lock"):
+            self.run_install(incorrect)
+        self.assertFalse(self.receipt.exists())
+        self.report.unlink()
+        def failed(args, *, check):
+            self.assertTrue(check)
+            raise subprocess.CalledProcessError(1,args)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.run_install(failed)
+        self.assertFalse(self.receipt.exists())
+
+    def test_wrong_wheel_filename_and_changed_inputs_rejected(self):
+        def wrong_wheel(args, *, check):
+            self.report.write_text(json.dumps(self.synthetic_report(wrong_filename=True)))
+        with self.assertRaisesRegex(ValueError,"official Windows lock target"):
+            self.run_install(wrong_wheel)
+        self.assertFalse(self.receipt.exists())
+        self.report.unlink()
+        def changed(args, *, check):
+            self.report.write_text(json.dumps(self.synthetic_report()))
+            self.lock_path.write_text(self.lock_path.read_text()+"# altered during install\n")
+        with self.assertRaisesRegex(ValueError,"inputs changed"):
+            self.run_install(changed)
+        self.assertFalse(self.receipt.exists())
+
+    def test_non_hosted_environment_denied_before_runner(self):
+        self.env["RUNNER_ENVIRONMENT"]="self-hosted"
+        with self.assertRaisesRegex(ValueError,"exact hosted Windows x64 CI context"):
+            self.run_install()
+        self.assertFalse(self.calls)
+        self.assertFalse(self.receipt.exists())
 
 
 if __name__ == "__main__":
