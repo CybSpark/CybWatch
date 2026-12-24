@@ -301,7 +301,7 @@ class App(BaseHTTPRequestHandler):
             return self.json(403, {"error": "Use localhost."})
         path = urlsplit(self.path).path
         if path == "/":
-            return self.send_data(200, (WEB / "index.html").read_text().replace("__TOKEN__", TOKEN), "text/html; charset=utf-8")
+            return self.send_data(200, (WEB / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", TOKEN), "text/html; charset=utf-8")
         if path in {"/style.css", "/app.js"}:
             mime = "text/css" if path.endswith(".css") else "application/javascript"
             return self.send_data(200, (WEB / path[1:]).read_bytes(), mime)
@@ -357,7 +357,7 @@ class App(BaseHTTPRequestHandler):
         LOG.debug(fmt, *args)
 
 
-def main():
+def main(argv=None, *, open_browser=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bind", default="127.0.0.1", choices=["127.0.0.1", "0.0.0.0"],
                         help="Use 0.0.0.0 only inside an isolated container with a loopback port mapping.")
@@ -365,7 +365,7 @@ def main():
     parser.add_argument("--interval", type=int, default=900, help="Check interval in seconds (minimum 60).")
     parser.add_argument("--data", default="data/targets.json")
     parser.add_argument("--demo", action="store_true", help="Isolated simulated demo, no TLS connections or persistent changes.")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.interval < 60:
         parser.error("--interval must be at least 60")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -378,7 +378,10 @@ def main():
     server.store, server.monitor, server.demo = store, monitor, args.demo
     thread = threading.Thread(target=monitor.scheduler, daemon=True)
     thread.start()
-    LOG.info("Dashboard: http://localhost:%d", args.port)
+    LOG.info("Dashboard: http://127.0.0.1:%d", server.server_port)
+    if open_browser:
+        import webbrowser
+        threading.Thread(target=webbrowser.open, args=(f"http://127.0.0.1:{server.server_port}",), daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

@@ -1,0 +1,42 @@
+name: Windows standalone
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cybwatch.py'
+      - 'web/**'
+      - 'windows_launcher.py'
+      - 'ui_tests/windows_smoke.py'
+      - 'requirements*.txt'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - run: python -m pip install -r requirements.txt "pyinstaller>=6.11,<7"
+      - name: Build unsigned portable executable
+        run: python -m PyInstaller --clean --noconfirm --onefile --console --name CybWatch-Windows-x64 --add-data "web:web" windows_launcher.py
+      - name: Smoke test executable on Windows
+        run: python ui_tests/windows_smoke.py dist/CybWatch-Windows-x64.exe
+      - name: SHA-256 integrity manifest
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash -Algorithm SHA256 dist/CybWatch-Windows-x64.exe).Hash.ToLower()
+          "$hash  CybWatch-Windows-x64.exe" | Set-Content -Encoding ascii dist/SHA256SUMS.txt
+          Get-Content dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CybWatch-Windows-x64
+          path: |
+            dist/CybWatch-Windows-x64.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
