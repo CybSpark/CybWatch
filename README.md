@@ -1,3 +1,5 @@
+![CybWatch — CybSpark](docs/cover.jpg)
+
 # CybWatch
 
 A lightweight, privacy-first TLS certificate monitor for system administrators and infrastructure engineers.
