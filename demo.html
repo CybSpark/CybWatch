@@ -4,33 +4,321 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="cybwatch-token" content="DEMO">
-<title>CybWatch · Certificate intelligence</title>
-<style>:root{color-scheme:dark;--bg:#090f1d;--panel:#111a2b;--border:#243147;--text:#e9f2ff;--muted:#91a5bd;--cyan:#5eead4;--blue:#38bdf8;--warn:#fbbf24;--bad:#fb7185;--green:#4ade80}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 70% -30%,#18304c 0,transparent 58%),var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}button,input,select{font:inherit}button,a,input,select{-webkit-tap-highlight-color:transparent}a{color:inherit;text-decoration:none}button{cursor:pointer}button:disabled{opacity:.5;cursor:wait}.shell{min-height:100vh;display:grid;grid-template-columns:220px 1fr}.brand{display:flex;align-items:center;gap:12px;padding:26px 20px 34px}.brandmark{display:grid;place-items:center;background:linear-gradient(145deg,#155e75,#0e344b);border:1px solid #2788a0;border-radius:12px;width:42px;height:42px;color:var(--cyan);font-size:30px;box-shadow:0 0 25px #0e749026}.brand strong{font-size:20px;letter-spacing:-.7px;line-height:1}.brand strong span{color:var(--cyan)}.brand small{display:block;color:var(--muted);font-size:11px;margin-top:3px}aside{background:#0b1220;border-right:1px solid var(--border);position:sticky;top:0;height:100vh;display:flex;flex-direction:column}.nav-label{padding:0 22px 10px;color:#657b96;letter-spacing:1.6px;font-size:10px;font-weight:700}.nav{margin:0 12px;padding:10px 12px;border-radius:7px;display:flex;gap:10px;align-items:center;font-weight:600}.nav.active{color:var(--cyan);border:1px solid #24515c;background:#12343a}.aside-note{margin:auto 14px 14px;padding:14px 12px;border:1px solid var(--border);border-radius:8px;font-size:12px}.aside-note p{color:var(--muted);margin:7px 0 0}.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);margin-right:7px}.aside-footer{padding:12px 19px 20px;color:#657b96;font-size:10px;letter-spacing:1px}.aside-footer span{color:var(--cyan)}main{min-width:0;padding:0 32px 28px;max-width:1550px;margin:0 auto;width:100%}.topbar{height:68px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);gap:10px}.breadcrumb{font-size:11px;color:var(--muted);letter-spacing:1px;font-weight:700}.breadcrumb span:first-child{margin:0 7px;color:#496479}.top-actions{display:flex;align-items:center;gap:10px}.ghost,.primary{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:9px 13px;border-radius:7px;font-weight:650;border:1px solid var(--border);white-space:nowrap;line-height:1.4}.ghost{color:var(--text);background:#121d2e}.ghost:hover{border-color:var(--blue)}.primary{background:var(--cyan);color:#082628;border:1px solid #62eed9}.primary:hover{background:#99f6e4}.live{color:var(--muted);font-size:12px;white-space:nowrap}.live i,.metric i{display:inline-block;width:7px;height:7px;background:var(--green);border-radius:50%;margin-right:7px}.hero{padding:45px 0 23px;display:flex;align-items:end;justify-content:space-between;gap:20px}.eyebrow{font-size:10px;letter-spacing:1.8px;color:var(--cyan);font-weight:750}.chip{padding:3px 6px;border:1px solid #2e6574;border-radius:4px;letter-spacing:1px;margin-right:5px}.hero h1{font-size:clamp(29px,4vw,47px);letter-spacing:-2px;line-height:1.1;margin:13px 0 8px}.hero p,.panel-head p{margin:0;color:var(--muted)}.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin:8px 0 26px}.metric{border:1px solid var(--border);border-radius:12px;background:linear-gradient(140deg,#162236,#101827);padding:16px 18px;min-height:120px}.metric-label{color:var(--muted);font-size:12px;font-weight:650}.metric strong{display:block;font-size:36px;font-weight:720;letter-spacing:-1.6px;margin:4px 0}.metric small{color:#8094ae;font-size:11px}.metric.good strong{color:var(--green)}.metric.warn strong{color:var(--warn)}.metric.bad strong{color:var(--bad)}.metric.warn i{background:var(--warn)}.metric.bad i{background:var(--bad)}.panel{background:var(--panel);border:1px solid var(--border);border-radius:13px;overflow:hidden}.panel-head{padding:22px;display:flex;justify-content:space-between;align-items:center;gap:10px}.panel-head h2{margin:0 0 3px;font-size:19px;letter-spacing:-.5px}.panel-head p{font-size:12px}form{display:grid;grid-template-columns:2fr .65fr 1.4fr .7fr auto;gap:10px;align-items:end;padding:0 22px 18px}label{min-width:0;display:grid;gap:5px}label span{color:var(--muted);font-size:11px;font-weight:650}input,select{width:100%;min-width:0;height:38px;border:1px solid #2c3b53;background:#0c1424;color:var(--text);border-radius:7px;padding:8px 10px;outline:none}input:focus,select:focus,button:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:2px}input::placeholder{color:#667c96}.filters{display:flex;gap:10px;padding:14px 22px;border-top:1px solid var(--border)}.filters input{max-width:290px}.filters select{max-width:190px}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:690px;text-align:left}th{font-size:10px;text-transform:uppercase;letter-spacing:.8px;font-weight:700;color:var(--muted);padding:10px 13px;background:#0d1525;border-block:1px solid var(--border)}th:first-child,td:first-child{padding-left:22px}th:last-child,td:last-child{padding-right:22px}td{padding:14px 13px;border-bottom:1px solid #223047;vertical-align:middle}tr:last-child td{border-bottom:0}td strong{display:block;font-size:13px;word-break:break-all}td small{color:var(--muted);display:block;max-width:200px;overflow-wrap:anywhere;font-size:11px}.badge{display:inline-flex;align-items:center;gap:5px;border-radius:20px;padding:4px 8px;font-size:11px;white-space:nowrap;color:var(--muted);background:#263449}.badge.healthy{color:#86efac;background:#14372b}.badge.warning{color:#fcd34d;background:#473714}.badge.expired,.badge.untrusted,.badge.not_yet_valid,.badge.unreachable{color:#fda4af;background:#4b2638}.table-actions{display:flex;gap:7px}.table-actions button{background:#172438;border:1px solid #2b3d55;color:var(--text);border-radius:5px;padding:5px 8px;white-space:nowrap;font-size:11px}.table-actions button:hover{border-color:var(--blue)}.table-actions .del:hover{border-color:var(--bad);color:var(--bad)}#message{min-height:0;padding:0 22px;color:var(--cyan);font-size:12px}#message:not(:empty){padding-bottom:10px}#message.error{color:var(--bad)}.empty{text-align:center;padding:35px 20px 45px;color:var(--muted)}.empty-icon{margin:auto;width:42px;height:42px;display:grid;place-items:center;color:var(--cyan);font-size:25px;border:1px solid #23566a;border-radius:12px;background:#153044}.empty h3{margin:11px 0 5px;color:var(--text)}.empty p{margin:0;font-size:12px}.info{margin:19px 0;padding:15px 18px;border:1px solid #244c5c;border-radius:9px;background:#0e2634;display:flex;gap:12px;color:#a6c6d3;font-size:12px}.info>span{font-size:24px;color:var(--cyan);line-height:1}.info strong{color:var(--cyan)}footer{font-size:10px;color:#667d97;letter-spacing:.8px;margin-top:28px}footer span:first-child{color:var(--cyan);margin:0 5px}[hidden]{display:none!important}@media(max-width:1050px){.shell{grid-template-columns:180px 1fr}main{padding-inline:22px}form{grid-template-columns:2fr 1fr 1fr}form label:nth-child(3){grid-row:2;grid-column:1/2}form button{grid-row:2;grid-column:2/4}}@media(max-width:740px){.shell{display:block}aside{height:auto;position:static;border:0;border-bottom:1px solid var(--border)}.brand{padding:12px 16px}.brandmark{width:32px;height:32px;font-size:20px}.nav,.nav-label,.aside-note,.aside-footer{display:none}main{padding-inline:14px}.topbar{height:58px}.breadcrumb{display:none}.top-actions{width:100%;justify-content:space-between}.hero{padding-top:25px;align-items:start;flex-direction:column;gap:12px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.metric{padding:12px;min-height:96px}.metric strong{font-size:29px}.panel-head{padding:14px}form{padding:0 14px 14px;grid-template-columns:2fr 1fr}form label:nth-child(3){grid-row:2;grid-column:1}form button{grid-row:3;grid-column:1/3}.filters{padding:12px 14px}.live{font-size:11px}.top-actions .ghost{padding:7px 9px}.hero h1{letter-spacing:-1px}}
-
-@media(max-width:740px){.table-wrap{overflow:visible;padding:0 12px 12px}table{min-width:0;display:block}thead{display:none}tbody{display:block}tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 12px;border:1px solid var(--border);border-radius:9px;padding:12px;margin:0 0 10px;background:#0d1627}td,td:first-child,td:last-child{padding:5px;border:0;display:block;min-width:0}td::before{content:attr(data-label);font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;display:block;margin-bottom:4px}td:first-child,td:last-child{grid-column:1/-1}td:first-child strong{font-size:15px;word-break:normal;overflow-wrap:anywhere}td small{max-width:none;overflow-wrap:anywhere;word-break:normal}td:first-child::before,td:last-child::before{display:none}td:nth-child(2){grid-column:1/-1}.table-actions button{flex:1;padding:8px}.panel-head h2{line-height:1.2}}
-
-.event-panel{margin-top:22px}.event-controls{padding:0 22px 14px;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}.event-chips{display:flex;gap:7px;align-items:center;color:var(--muted);font-size:12px;flex-wrap:wrap}.event-chips strong{color:var(--cyan);font-size:16px}.event-chips .alert-number{color:var(--bad);margin-left:10px}.event-controls select{max-width:230px}.event-row{padding:14px 22px;border-top:1px solid var(--border);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start}.event-row strong,.event-row small{display:block;overflow-wrap:anywhere;line-height:1.55}.event-row small{color:var(--muted);font-size:12px}.event-meta{text-align:right;white-space:nowrap}.event-meta small{margin-top:4px}.event-footer{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;color:var(--muted);font-size:11px;gap:10px;padding:12px 22px;border-top:1px solid var(--border)}.event-panel .empty{padding:22px}
-@media(max-width:740px){.event-panel .panel-head{flex-wrap:wrap}.event-controls,.event-footer{padding:12px 14px}.event-row{padding:12px 14px;grid-template-columns:minmax(0,1fr)}.event-meta{text-align:left;white-space:normal;display:flex;align-items:center;gap:10px;flex-wrap:wrap}.event-meta small{margin:0}.event-controls select{max-width:100%}}
+<title>CybWatch · Certificate monitor</title>
+<style>/* CybSpark Utility — CybWatch, see DESIGN.md. */
+:root {
+  color-scheme: light;
+  --bg: #f5f6f7;
+  --panel: #fff;
+  --text: #20272f;
+  --muted: #5d6773;
+  --border: #d5d9de;
+  --subtle: #edf0f2;
+  --accent: #315c99;
+  --warn: #805a14;
+  --bad: #b42318;
+  --green: #21734e;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+button, input, select { font: inherit; }
+button, a, input, select { -webkit-tap-highlight-color: transparent; }
+button { cursor: pointer; }
+button:disabled { opacity: .58; cursor: not-allowed; }
+a { color: inherit; text-decoration: none; }
+[hidden] { display: none !important; }
+.shell { min-height: 100vh; }
+main { max-width: 1336px; margin: 0 auto; padding: 0 32px 28px; }
+.topbar {
+  min-height: 62px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  gap: 16px;
+}
+.brand { display: flex; align-items: baseline; gap: 12px; }
+.brand strong { font-size: 19px; font-weight: 720; letter-spacing: -.5px; }
+.brand small, .live { color: var(--muted); font-size: 12px; }
+.top-actions { display: flex; align-items: center; gap: 10px; }
+.ghost, .primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 7px 12px;
+  border-radius: 4px;
+  white-space: nowrap;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.ghost {
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+.ghost:hover:not(:disabled) { background: var(--subtle); border-color: #b0b7bf; }
+.primary { background: var(--accent); color: white; border: 1px solid var(--accent); }
+.primary:hover:not(:disabled) { background: #294d80; border-color: #294d80; }
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 24px 0 18px;
+}
+.page-head h1 {
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -.35px;
+  line-height: 1.3;
+  margin: 0 0 5px;
+}
+.page-head p, .panel-head p { margin: 0; color: var(--muted); }
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--panel);
+  margin: 0 0 22px;
+}
+.metric { padding: 12px 18px 14px; min-width: 0; }
+.metric:not(:last-child) { border-right: 1px solid var(--border); }
+.metric-label { color: var(--muted); font-size: 12px; font-weight: 600; }
+.metric strong { display: block; font-size: 27px; font-weight: 680; margin: 0 0 2px; line-height: 1.4; }
+.metric small { color: var(--muted); font-size: 12px; }
+.metric.good strong { color: var(--green); }
+.metric.warn strong { color: var(--warn); }
+.metric.bad strong { color: var(--bad); }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 5px; }
+.panel-head {
+  padding: 16px 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+}
+.panel-head h2 { margin: 0 0 3px; font-size: 18px; font-weight: 650; line-height: 1.35; }
+.panel-head p { font-size: 12px; }
+form {
+  display: grid;
+  grid-template-columns: 2.2fr .65fr 1.4fr .95fr auto;
+  gap: 10px;
+  align-items: end;
+  padding: 0 18px 16px;
+}
+label { min-width: 0; display: grid; gap: 4px; }
+label span { color: var(--muted); font-size: 12px; font-weight: 600; }
+input, select {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  border: 1px solid #b8c0c8;
+  background: var(--panel);
+  color: var(--text);
+  border-radius: 4px;
+  padding: 6px 9px;
+}
+select { padding-right: 20px; }
+input:focus, select:focus, button:focus-visible, a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+input::placeholder { color: var(--muted); }
+.filters { display: flex; gap: 10px; padding: 12px 18px; border-top: 1px solid var(--border); background: #fafbfc; }
+.filters input { max-width: 320px; }
+.filters select { max-width: 220px; }
+.table-wrap { overflow: auto; }
+table { width: 100%; border-collapse: collapse; min-width: 760px; text-align: left; }
+th {
+  padding: 9px 12px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--muted);
+  background: var(--subtle);
+  border-block: 1px solid var(--border);
+}
+th:first-child, td:first-child { padding-left: 18px; }
+th:last-child, td:last-child { padding-right: 18px; }
+th:nth-child(3), td:nth-child(3) { text-align: right; }
+th:nth-child(4), td:nth-child(4) { white-space: nowrap; }
+td {
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+tr:last-child td { border-bottom: 0; }
+td strong { display: block; font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
+td small { display: block; max-width: 260px; color: var(--muted); overflow-wrap: anywhere; font-size: 12px; }
+td:first-child small:first-of-type { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: 11px; }
+.badge {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 6px;
+  color: var(--muted);
+  background: var(--subtle);
+  border-radius: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: normal;
+}
+.badge.healthy { color: var(--green); background: #eaf3ed; }
+.badge.warning { color: var(--warn); background: #fbf3e3; }
+.badge.expired, .badge.untrusted, .badge.not_yet_valid, .badge.unreachable {
+  color: var(--bad);
+  background: #faedeb;
+}
+.table-actions { display: flex; gap: 7px; }
+.table-actions button {
+  min-height: 34px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--accent);
+  border-radius: 4px;
+  padding: 5px 10px;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+}
+.table-actions button:hover { background: var(--subtle); border-color: #b0b7bf; }
+.table-actions .del { color: var(--muted); }
+.table-actions .del:hover { border-color: var(--bad); color: var(--bad); background: #faedeb; }
+#message { min-height: 0; padding: 0 18px; color: var(--accent); font-size: 12px; }
+#message:not(:empty) { padding-bottom: 12px; }
+#message.error { color: var(--bad); }
+.empty { padding: 30px 18px; color: var(--muted); text-align: center; }
+.empty h3 { margin: 0 0 5px; color: var(--text); font-size: 15px; font-weight: 650; }
+.empty p { margin: 0; font-size: 13px; }
+.info {
+  margin: 18px 0;
+  padding: 10px 12px;
+  border-left: 3px solid #aeb8c4;
+  color: var(--muted);
+  background: var(--subtle);
+  font-size: 12px;
+}
+.info strong { color: var(--text); }
+.demo-note { margin: 18px 0 0; border-left-color: var(--warn); background: #fbf3e3; }
+.demo-note strong { color: var(--warn); }
+.event-panel { margin-top: 22px; }
+.event-controls {
+  padding: 0 18px 13px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.event-chips { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 12px; flex-wrap: wrap; }
+.event-chips strong { color: var(--text); font-size: 15px; }
+.event-chips .alert-number { color: var(--bad); margin-left: 12px; }
+.event-controls select { max-width: 260px; }
+.event-row {
+  padding: 11px 18px;
+  border-top: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+}
+.event-row strong, .event-row small { display: block; overflow-wrap: anywhere; }
+.event-row small { color: var(--muted); font-size: 12px; }
+.event-meta { text-align: right; white-space: nowrap; }
+.event-meta .badge.healthy { background: var(--subtle); color: var(--muted); }
+.event-meta small { margin-top: 4px; }
+.event-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 12px;
+  gap: 10px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+}
+.event-panel .empty { padding: 22px; }
+footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 12px; color: var(--muted); margin-top: 24px; }
+@media (max-width: 960px) {
+  main { padding-inline: 20px; }
+  form { grid-template-columns: 2fr 1fr 1fr; }
+  form label:nth-child(3) { grid-row: 2; grid-column: 1 / 2; }
+  form button { grid-row: 2; grid-column: 2 / 4; }
+}
+@media (max-width: 740px) {
+  main { padding-inline: 12px; }
+  .topbar { flex-wrap: wrap; gap: 8px; padding: 12px 0; }
+  .top-actions { gap: 8px; }
+  .brand { gap: 8px; }
+  .ghost, .primary, input, select { min-height: 40px; }
+  .top-actions { flex-wrap: wrap; }
+  .top-actions .ghost { padding-inline: 10px; }
+  .page-head { align-items: start; flex-direction: column; gap: 12px; padding: 20px 0 14px; }
+  .page-head #refresh { width: 100%; }
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 16px; }
+  .metric { padding: 11px 12px; }
+  .metric:nth-child(even) { border-right: 0; }
+  .metric:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
+  .metric strong { font-size: 25px; }
+  .panel-head { padding: 14px 12px; flex-wrap: wrap; }
+  .panel-head h2 { font-size: 17px; }
+  form { padding: 0 12px 14px; grid-template-columns: 1.45fr 1fr; }
+  form label:nth-child(3) { grid-row: 2; grid-column: 1; }
+  form button { grid-row: 3; grid-column: 1 / 3; }
+  .filters { padding: 10px 12px; flex-wrap: wrap; }
+  .filters input, .filters select { max-width: 100%; }
+  .table-wrap { overflow: visible; }
+  table { min-width: 0; display: block; }
+  thead { display: none; }
+  tbody { display: block; }
+  tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    border-top: 1px solid var(--border);
+    padding: 13px 12px;
+  }
+  td, td:first-child, td:last-child { padding: 0; border: 0; display: block; min-width: 0; text-align: left; }
+  td::before { content: attr(data-label); font-size: 12px; color: var(--muted); display: block; margin-bottom: 3px; }
+  td:first-child, td:last-child, td:nth-child(2) { grid-column: 1 / -1; }
+  td:first-child::before, td:last-child::before { display: none; }
+  td small { max-width: none; }
+  .table-actions button { flex: 1; min-height: 40px; }
+  .event-panel { margin-top: 16px; }
+  .event-controls, .event-footer { padding: 10px 12px; }
+  .event-row { padding: 12px; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .event-meta { text-align: left; white-space: normal; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .event-meta small { margin: 0; }
+  .event-controls select { max-width: 100%; }
+}
 </style>
 
 </head>
 <body>
 <div class="shell">
-<aside>
-  <div class="brand"><div class="brandmark">◈</div><div><strong>Cyb<span>Watch</span></strong><small>by CybSpark</small></div></div>
-  <div class="nav-label">WORKSPACE</div>
-  <div class="nav active"><span>▤</span> <span data-i="overview">Overview</span></div>
-  <div class="aside-note"><span class="dot"></span><span data-i="local">Local workspace</span><p data-i="private">Your targets stay on this machine.</p></div>
-  <div class="aside-footer">V0.3.0 <span>•</span> TLS MONITOR</div>
-</aside>
 <main>
-<header class="topbar"><div class="breadcrumb">CYBWATCH <span>/</span> <span data-i="overview">Overview</span></div><div class="top-actions"><button id="lang" class="ghost">RU</button><button id="notify" class="ghost" data-i="notifications">Notifications</button><span class="live"><i></i><span data-i="live">Local monitor</span></span></div></header>
-<div class="info" id="demoBanner" hidden><span>◈</span><strong data-i="demoBanner">DEMO · Simulated results only. No TLS connections are made.</strong></div><section class="hero"><div><div class="eyebrow"><span class="chip">TLS</span> <span data-i="secure">CERTIFICATE INTELLIGENCE</span></div><h1 data-i="title">Stay ahead of expiry.</h1><p data-i="intro">Monitor certificate validity and trust in one local dashboard.</p></div><button id="refresh" class="primary"><span>↻</span> <span data-i="checkAll">Check all</span></button></section>
-<section class="metrics" aria-label="Certificate summary">
+<header class="topbar">
+  <div class="brand"><strong>CybWatch</strong><small>by CybSpark</small></div>
+  <div class="top-actions"><span class="live" data-i="live">Local monitor</span><button id="lang" class="ghost" aria-label="Change language">RU</button><button id="notify" class="ghost" data-i="notifications">Notifications</button></div>
+</header>
+<div class="info demo-note" id="demoBanner" hidden><strong data-i="demoBanner">DEMO · Simulated results only. No TLS connections are made.</strong></div>
+<section class="page-head">
+  <div><h1 data-i="title">Certificate monitor</h1><p data-i="intro">Check TLS expiry, certificate trust and connection status.</p></div>
+  <button id="refresh" class="primary" data-i="checkAll">Check all</button>
+</section>
+<section class="metrics" aria-label="Certificate summary" data-i-label="summary">
 <div class="metric"><div class="metric-label" data-i="total">Total targets</div><strong id="total">0</strong><small data-i="tracked">Endpoints tracked</small></div>
-<div class="metric good"><div class="metric-label"><i></i><span data-i="healthy">Healthy</span></div><strong id="healthy">0</strong><small data-i="verified">Valid and trusted</small></div>
-<div class="metric warn"><div class="metric-label"><i></i><span data-i="warning">Expiring soon</span></div><strong id="warning">0</strong><small data-i="threshold">Within alert threshold</small></div>
-<div class="metric bad"><div class="metric-label"><i></i><span data-i="issues">Needs attention</span></div><strong id="issues">0</strong><small data-i="issuesSub">Expiry, trust or connection</small></div>
+<div class="metric good"><div class="metric-label" data-i="healthy">Healthy</div><strong id="healthy">0</strong><small data-i="verified">Valid and trusted</small></div>
+<div class="metric warn"><div class="metric-label" data-i="warning">Expiring soon</div><strong id="warning">0</strong><small data-i="threshold">Within alert threshold</small></div>
+<div class="metric bad"><div class="metric-label" data-i="issues">Needs attention</div><strong id="issues">0</strong><small data-i="issuesSub">Expiry, trust or connection</small></div>
 </section>
 <section class="panel">
 <div class="panel-head"><div><h2 data-i="targets">Monitored endpoints</h2><p id="sync" aria-live="polite"></p></div><a class="ghost" href="/api/export" data-i="export">↓ Export CSV</a></div>
@@ -42,26 +330,28 @@
 <button class="primary" type="submit" data-i="add">+ Add target</button>
 </form>
 <div id="message" role="status" aria-live="polite"></div>
-<div class="filters"><input id="search" type="search" placeholder="Search endpoints"><select id="filter"><option value="all" data-i="all">All statuses</option><option value="healthy" data-i="healthy">Healthy</option><option value="warning" data-i="warning">Expiring soon</option><option value="issues" data-i="issues">Needs attention</option><option value="pending" data-i="pending">Pending</option></select></div>
-<div class="table-wrap"><table><thead><tr><th data-i="endpoint">Endpoint</th><th data-i="status">Status</th><th data-i="remaining">Days left</th><th data-i="expiry">Expiry UTC</th><th data-i="trust">Trust</th><th data-i="actions">Actions</th></tr></thead><tbody id="rows"></tbody></table></div>
-<div id="empty" class="empty"><div class="empty-icon">◈</div><h3 data-i="empty">No endpoints yet</h3><p data-i="emptySub">Add a hostname to begin checking its TLS certificate.</p></div>
+<div class="filters"><input id="search" type="search" placeholder="Search endpoints" aria-label="Search endpoints" data-i-label="search"><select id="filter" aria-label="Filter by status" data-i-label="statusFilter"><option value="all" data-i="all">All statuses</option><option value="healthy" data-i="healthy">Healthy</option><option value="warning" data-i="warning">Expiring soon</option><option value="issues" data-i="issues">Needs attention</option><option value="pending" data-i="pending">Pending</option></select></div>
+<div class="table-wrap"><table aria-label="Monitored endpoints" data-i-label="targets"><thead><tr><th scope="col" data-i="endpoint">Endpoint</th><th scope="col" data-i="status">Status</th><th scope="col" data-i="remaining">Days left</th><th scope="col" data-i="expiry">Expiry UTC</th><th scope="col" data-i="trust">Trust</th><th scope="col" data-i="actions">Actions</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div id="empty" class="empty"><h3 data-i="empty">No endpoints yet</h3><p data-i="emptySub">Add a hostname to begin checking its TLS certificate.</p></div>
 </section>
-<section class="panel event-panel" aria-label="Certificate history">
+<section class="panel event-panel" aria-label="Certificate history" data-i-label="history">
 <div class="panel-head"><div><h2 data-i="history">Certificate history &amp; alerts</h2><p data-i="historyIntro">Events are saved locally while the monitor is running, even if this tab is closed.</p></div><a class="ghost" href="/api/history/export" data-i="historyExport">↓ History CSV</a></div>
-<div class="event-controls"><div class="event-chips"><strong id="eventTotal">0</strong><span data-i="eventsSaved">events saved</span><strong id="alertTotal" class="alert-number">0</strong><span data-i="alertsSaved">alerts</span></div><select id="eventFilter" aria-label="History filter"><option value="all" data-i="allEvents">All events</option><option value="alerts" data-i="onlyAlerts">Alerts only</option><option value="certificate_changed" data-i="onlyChanges">Certificate changes</option></select></div>
+<div class="event-controls"><div class="event-chips"><strong id="eventTotal">0</strong><span data-i="eventsSaved">events saved</span><strong id="alertTotal" class="alert-number">0</strong><span data-i="alertsSaved">alerts</span></div><select id="eventFilter" aria-label="History filter" data-i-label="historyFilter"><option value="all" data-i="allEvents">All events</option><option value="alerts" data-i="onlyAlerts">Alerts only</option><option value="certificate_changed" data-i="onlyChanges">Certificate changes</option></select></div>
 <div id="eventRows"></div>
 <div id="eventEmpty" class="empty"><h3 data-i="historyEmpty">No matching events yet</h3><p data-i="historyEmptySub">The first result, status changes and certificate fingerprint changes appear here.</p></div>
 <div class="event-footer"><span id="eventCount"></span><button id="showMore" class="ghost" data-i="moreEvents" hidden>Show more</button></div>
 </section>
-<section class="info"><span>⌁</span><div><strong data-i="principle">Inspect, don't bypass.</strong> <span data-i="principleSub">CybWatch separates certificate expiry from chain and hostname verification. An untrusted certificate is never marked healthy.</span></div></section>
-<footer>CYBSPARK / CYBWATCH <span>•</span> <span data-i="footer">Read-only TLS checks. No telemetry.</span></footer>
+<section class="info"><div><strong data-i="principle">Inspect, don't bypass.</strong> <span data-i="principleSub">CybWatch separates certificate expiry from chain and hostname verification. An untrusted certificate is never marked healthy.</span></div></section>
+<footer><span>CybWatch 0.3.0</span><span data-i="private">Your targets stay on this machine.</span><span data-i="footer">Read-only TLS checks. No telemetry.</span></footer>
 </main></div>
 <script>"use strict";
 const $ = id => document.getElementById(id);
 const token = document.querySelector('meta[name="cybwatch-token"]').content;
-const en={overview:"Overview",local:"Local workspace",private:"Your targets stay on this machine.",notifications:"Notifications",live:"Local monitor",secure:"CERTIFICATE INTELLIGENCE",title:"Stay ahead of expiry.",intro:"Monitor certificate validity and trust in one local dashboard.",checkAll:"Check all",total:"Total targets",tracked:"Endpoints tracked",healthy:"Healthy",verified:"Valid and trusted",warning:"Expiring soon",threshold:"Within alert threshold",issues:"Needs attention",issuesSub:"Expiry, trust or connection",targets:"Monitored endpoints",export:"↓ Export CSV",host:"Hostname / IP",port:"Port",label:"Label",days:"Warn (days)",add:"+ Add target",all:"All statuses",pending:"Pending",endpoint:"Endpoint",status:"Status",remaining:"Days left",expiry:"Expiry UTC",trust:"Trust",actions:"Actions",empty:"No endpoints yet",emptySub:"Add a hostname to begin checking its TLS certificate.",principle:"Inspect, don't bypass.",principleSub:"CybWatch separates certificate expiry from chain and hostname verification. An untrusted certificate is never marked healthy.",footer:"Read-only TLS checks. No telemetry.",expired:"Expired",untrusted:"Untrusted",not_yet_valid:"Not yet valid",unreachable:"Unreachable",yes:"Verified",no:"Not verified",check:"Check",remove:"Remove",search:"Search endpoints",noMatch:"No matching endpoints",confirm:"Remove this target from local monitoring?",queued:"Check queued. Results will refresh automatically.",added:"Target added. Inspecting certificate…",removed:"Target removed.",updated:"Auto-check every",seconds:"s · last refreshed",notificationOn:"Browser notifications enabled for this open dashboard.",notificationOff:"Browser notification permission unavailable or denied.",notifyTitle:"Certificate needs attention",requestError:"Request failed"};
-const ru={overview:"Обзор",local:"Локальный режим",private:"Адреса остаются на вашем компьютере.",notifications:"Уведомления",live:"Локальный монитор",secure:"КОНТРОЛЬ СЕРТИФИКАТОВ",title:"Контролируйте сроки заранее.",intro:"Сроки и доверие TLS-сертификатов в одном локальном интерфейсе.",checkAll:"Проверить все",total:"Всего адресов",tracked:"На мониторинге",healthy:"В норме",verified:"Действительны и доверены",warning:"Скоро истекают",threshold:"В пределах порога",issues:"Требуют внимания",issuesSub:"Срок, доверие или связь",targets:"Наблюдаемые адреса",export:"↓ Скачать CSV",host:"Домен / IP",port:"Порт",label:"Название",days:"Порог (дни)",add:"+ Добавить",all:"Все статусы",pending:"Ожидает",endpoint:"Адрес",status:"Статус",remaining:"Осталось дней",expiry:"Истекает (UTC)",trust:"Доверие",actions:"Действия",empty:"Пока нет адресов",emptySub:"Добавьте домен для проверки TLS-сертификата.",principle:"Проверка без обхода.",principleSub:"Срок действия оценивается отдельно от доверия цепочке и проверки имени. Недоверенный сертификат никогда не помечается как исправный.",footer:"Только проверка TLS. Без телеметрии.",expired:"Истёк",untrusted:"Не доверен",not_yet_valid:"Ещё не действует",unreachable:"Недоступен",yes:"Проверено",no:"Не проверено",check:"Проверить",remove:"Удалить",search:"Поиск адресов",noMatch:"Нет совпадений",confirm:"Удалить адрес из локального мониторинга?",queued:"Проверка запущена. Результаты обновятся автоматически.",added:"Адрес добавлен. Проверяем сертификат…",removed:"Адрес удалён.",updated:"Автопроверка каждые",seconds:"с · обновлено",notificationOn:"Уведомления включены для открытой панели.",notificationOff:"Уведомления недоступны или запрещены браузером.",notifyTitle:"Требуется внимание",requestError:"Ошибка запроса"};
+const en={overview:"Overview",local:"Local workspace",private:"Your targets stay on this machine.",notifications:"Notifications",live:"Local monitor",secure:"CERTIFICATE INTELLIGENCE",title:"Certificate monitor",intro:"Check TLS expiry, certificate trust and connection status.",checkAll:"Check all",total:"Total targets",tracked:"Endpoints tracked",healthy:"Healthy",verified:"Valid and trusted",warning:"Expiring soon",threshold:"Within alert threshold",issues:"Needs attention",issuesSub:"Expiry, trust or connection",targets:"Monitored endpoints",export:"↓ Export CSV",host:"Hostname / IP",port:"Port",label:"Label",days:"Warn (days)",add:"+ Add target",all:"All statuses",pending:"Pending",endpoint:"Endpoint",status:"Status",remaining:"Days left",expiry:"Expiry UTC",trust:"Trust",actions:"Actions",empty:"No endpoints yet",emptySub:"Add a hostname to begin checking its TLS certificate.",principle:"Inspect, don't bypass.",principleSub:"CybWatch separates certificate expiry from chain and hostname verification. An untrusted certificate is never marked healthy.",footer:"Read-only TLS checks. No telemetry.",expired:"Expired",untrusted:"Untrusted",not_yet_valid:"Not yet valid",unreachable:"Unreachable",yes:"Verified",no:"Not verified",check:"Check",remove:"Remove",search:"Search endpoints",noMatch:"No matching endpoints",confirm:"Remove this target from local monitoring?",queued:"Check queued. Results will refresh automatically.",added:"Target added. Inspecting certificate…",removed:"Target removed.",updated:"Auto-check every",seconds:"s · last refreshed",notificationOn:"Browser notifications enabled for this open dashboard.",notificationOff:"Browser notification permission unavailable or denied.",notifyTitle:"Certificate needs attention",requestError:"Request failed"};
+const ru={overview:"Обзор",local:"Локальный режим",private:"Адреса остаются на вашем компьютере.",notifications:"Уведомления",live:"Локальный монитор",secure:"КОНТРОЛЬ СЕРТИФИКАТОВ",title:"Мониторинг сертификатов",intro:"Сроки действия TLS-сертификатов, доверие и состояние соединения.",checkAll:"Проверить все",total:"Всего адресов",tracked:"На мониторинге",healthy:"В норме",verified:"Действительны и доверены",warning:"Скоро истекают",threshold:"В пределах порога",issues:"Требуют внимания",issuesSub:"Срок, доверие или связь",targets:"Наблюдаемые адреса",export:"↓ Скачать CSV",host:"Домен / IP",port:"Порт",label:"Название",days:"Порог (дни)",add:"+ Добавить",all:"Все статусы",pending:"Ожидает",endpoint:"Адрес",status:"Статус",remaining:"Осталось дней",expiry:"Истекает (UTC)",trust:"Доверие",actions:"Действия",empty:"Пока нет адресов",emptySub:"Добавьте домен для проверки TLS-сертификата.",principle:"Проверка без обхода.",principleSub:"Срок действия оценивается отдельно от доверия цепочке и проверки имени. Недоверенный сертификат никогда не помечается как исправный.",footer:"Только проверка TLS. Без телеметрии.",expired:"Истёк",untrusted:"Не доверен",not_yet_valid:"Ещё не действует",unreachable:"Недоступен",yes:"Проверено",no:"Не проверено",check:"Проверить",remove:"Удалить",search:"Поиск адресов",noMatch:"Нет совпадений",confirm:"Удалить адрес из локального мониторинга?",queued:"Проверка запущена. Результаты обновятся автоматически.",added:"Адрес добавлен. Проверяем сертификат…",removed:"Адрес удалён.",updated:"Автопроверка каждые",seconds:"с · обновлено",notificationOn:"Уведомления включены для открытой панели.",notificationOff:"Уведомления недоступны или запрещены браузером.",notifyTitle:"Требуется внимание",requestError:"Ошибка запроса"};
 let language="en";try{language=localStorage.getItem("cybwatch-language")==="ru"?"ru":"en"}catch{}
+Object.assign(en,{summary:"Certificate summary",statusFilter:"Filter by status",historyFilter:"History filter",changeLanguage:"Switch to Russian"});
+Object.assign(ru,{summary:"Сводка сертификатов",statusFilter:"Фильтр по статусу",historyFilter:"Фильтр истории",changeLanguage:"Переключить на английский"});
 en.demoBanner="DEMO · Simulated results only. No TLS connections are made.";
 ru.demoBanner="ДЕМО · Только синтетические данные. TLS-соединения не выполняются.";
 Object.assign(en,{history:"Certificate history & alerts",historyIntro:"Events are saved locally while the monitor is running, even if this tab is closed.",historyExport:"↓ History CSV",eventsSaved:"events saved",alertsSaved:"alerts",allEvents:"All events",onlyAlerts:"Alerts only",onlyChanges:"Certificate changes",historyEmpty:"No matching events yet",historyEmptySub:"The first result, status changes and certificate fingerprint changes appear here.",moreEvents:"Show more",first_check:"First check",status_changed:"Status changed",certificate_changed:"Certificate changed",alert:"Alert",eventInfo:"Event",eventLimit:"Last 500 events retained",showing:"Showing",of:"of",certificateObserved:"Observed unverified certificate",certificateVerified:"Observed verified certificate",fingerprint:"SHA-256",previous:"Previous",newValue:"New",additionalEvents:"new certificate events; see the local log"});
@@ -70,7 +360,7 @@ let targets=[],events=[],seenEvents=new Set(),ready=false,notifications=false,in
 const tr=k=>(language==="ru"?ru:en)[k]||k;
 const issue=s=>!["healthy","warning","pending"].includes(s);
 const status=t=>t.result?.status||"pending";
-function translate(){document.documentElement.lang=language;document.querySelectorAll("[data-i]").forEach(el=>{el.textContent=tr(el.dataset.i)});$("lang").textContent=language==="en"?"RU":"EN";$("search").placeholder=tr("search");render()}
+function translate(){document.documentElement.lang=language;document.querySelectorAll("[data-i]").forEach(el=>{el.textContent=tr(el.dataset.i)});document.querySelectorAll("[data-i-label]").forEach(el=>{el.setAttribute("aria-label",tr(el.dataset.iLabel))});$("lang").setAttribute("aria-label",tr("changeLanguage"));$("lang").textContent=language==="en"?"RU":"EN";$("search").placeholder=tr("search");render()}
 function notifyText(s,error=false){$("message").textContent=s;$("message").classList.toggle("error",error)}
 
 const demoRows = [

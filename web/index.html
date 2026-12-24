@@ -4,27 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="cybwatch-token" content="__TOKEN__">
-<title>CybWatch · Certificate intelligence</title>
+<title>CybWatch · Certificate monitor</title>
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" defer></script>
 </head>
 <body>
 <div class="shell">
-<aside>
-  <div class="brand"><div class="brandmark">◈</div><div><strong>Cyb<span>Watch</span></strong><small>by CybSpark</small></div></div>
-  <div class="nav-label">WORKSPACE</div>
-  <div class="nav active"><span>▤</span> <span data-i="overview">Overview</span></div>
-  <div class="aside-note"><span class="dot"></span><span data-i="local">Local workspace</span><p data-i="private">Your targets stay on this machine.</p></div>
-  <div class="aside-footer">V0.3.0 <span>•</span> TLS MONITOR</div>
-</aside>
 <main>
-<header class="topbar"><div class="breadcrumb">CYBWATCH <span>/</span> <span data-i="overview">Overview</span></div><div class="top-actions"><button id="lang" class="ghost">RU</button><button id="notify" class="ghost" data-i="notifications">Notifications</button><span class="live"><i></i><span data-i="live">Local monitor</span></span></div></header>
-<div class="info" id="demoBanner" hidden><span>◈</span><strong data-i="demoBanner">DEMO · Simulated results only. No TLS connections are made.</strong></div><section class="hero"><div><div class="eyebrow"><span class="chip">TLS</span> <span data-i="secure">CERTIFICATE INTELLIGENCE</span></div><h1 data-i="title">Stay ahead of expiry.</h1><p data-i="intro">Monitor certificate validity and trust in one local dashboard.</p></div><button id="refresh" class="primary"><span>↻</span> <span data-i="checkAll">Check all</span></button></section>
-<section class="metrics" aria-label="Certificate summary">
+<header class="topbar">
+  <div class="brand"><strong>CybWatch</strong><small>by CybSpark</small></div>
+  <div class="top-actions"><span class="live" data-i="live">Local monitor</span><button id="lang" class="ghost" aria-label="Change language">RU</button><button id="notify" class="ghost" data-i="notifications">Notifications</button></div>
+</header>
+<div class="info demo-note" id="demoBanner" hidden><strong data-i="demoBanner">DEMO · Simulated results only. No TLS connections are made.</strong></div>
+<section class="page-head">
+  <div><h1 data-i="title">Certificate monitor</h1><p data-i="intro">Check TLS expiry, certificate trust and connection status.</p></div>
+  <button id="refresh" class="primary" data-i="checkAll">Check all</button>
+</section>
+<section class="metrics" aria-label="Certificate summary" data-i-label="summary">
 <div class="metric"><div class="metric-label" data-i="total">Total targets</div><strong id="total">0</strong><small data-i="tracked">Endpoints tracked</small></div>
-<div class="metric good"><div class="metric-label"><i></i><span data-i="healthy">Healthy</span></div><strong id="healthy">0</strong><small data-i="verified">Valid and trusted</small></div>
-<div class="metric warn"><div class="metric-label"><i></i><span data-i="warning">Expiring soon</span></div><strong id="warning">0</strong><small data-i="threshold">Within alert threshold</small></div>
-<div class="metric bad"><div class="metric-label"><i></i><span data-i="issues">Needs attention</span></div><strong id="issues">0</strong><small data-i="issuesSub">Expiry, trust or connection</small></div>
+<div class="metric good"><div class="metric-label" data-i="healthy">Healthy</div><strong id="healthy">0</strong><small data-i="verified">Valid and trusted</small></div>
+<div class="metric warn"><div class="metric-label" data-i="warning">Expiring soon</div><strong id="warning">0</strong><small data-i="threshold">Within alert threshold</small></div>
+<div class="metric bad"><div class="metric-label" data-i="issues">Needs attention</div><strong id="issues">0</strong><small data-i="issuesSub">Expiry, trust or connection</small></div>
 </section>
 <section class="panel">
 <div class="panel-head"><div><h2 data-i="targets">Monitored endpoints</h2><p id="sync" aria-live="polite"></p></div><a class="ghost" href="/api/export" data-i="export">↓ Export CSV</a></div>
@@ -36,18 +36,18 @@
 <button class="primary" type="submit" data-i="add">+ Add target</button>
 </form>
 <div id="message" role="status" aria-live="polite"></div>
-<div class="filters"><input id="search" type="search" placeholder="Search endpoints"><select id="filter"><option value="all" data-i="all">All statuses</option><option value="healthy" data-i="healthy">Healthy</option><option value="warning" data-i="warning">Expiring soon</option><option value="issues" data-i="issues">Needs attention</option><option value="pending" data-i="pending">Pending</option></select></div>
-<div class="table-wrap"><table><thead><tr><th data-i="endpoint">Endpoint</th><th data-i="status">Status</th><th data-i="remaining">Days left</th><th data-i="expiry">Expiry UTC</th><th data-i="trust">Trust</th><th data-i="actions">Actions</th></tr></thead><tbody id="rows"></tbody></table></div>
-<div id="empty" class="empty"><div class="empty-icon">◈</div><h3 data-i="empty">No endpoints yet</h3><p data-i="emptySub">Add a hostname to begin checking its TLS certificate.</p></div>
+<div class="filters"><input id="search" type="search" placeholder="Search endpoints" aria-label="Search endpoints" data-i-label="search"><select id="filter" aria-label="Filter by status" data-i-label="statusFilter"><option value="all" data-i="all">All statuses</option><option value="healthy" data-i="healthy">Healthy</option><option value="warning" data-i="warning">Expiring soon</option><option value="issues" data-i="issues">Needs attention</option><option value="pending" data-i="pending">Pending</option></select></div>
+<div class="table-wrap"><table aria-label="Monitored endpoints" data-i-label="targets"><thead><tr><th scope="col" data-i="endpoint">Endpoint</th><th scope="col" data-i="status">Status</th><th scope="col" data-i="remaining">Days left</th><th scope="col" data-i="expiry">Expiry UTC</th><th scope="col" data-i="trust">Trust</th><th scope="col" data-i="actions">Actions</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div id="empty" class="empty"><h3 data-i="empty">No endpoints yet</h3><p data-i="emptySub">Add a hostname to begin checking its TLS certificate.</p></div>
 </section>
-<section class="panel event-panel" aria-label="Certificate history">
+<section class="panel event-panel" aria-label="Certificate history" data-i-label="history">
 <div class="panel-head"><div><h2 data-i="history">Certificate history &amp; alerts</h2><p data-i="historyIntro">Events are saved locally while the monitor is running, even if this tab is closed.</p></div><a class="ghost" href="/api/history/export" data-i="historyExport">↓ History CSV</a></div>
-<div class="event-controls"><div class="event-chips"><strong id="eventTotal">0</strong><span data-i="eventsSaved">events saved</span><strong id="alertTotal" class="alert-number">0</strong><span data-i="alertsSaved">alerts</span></div><select id="eventFilter" aria-label="History filter"><option value="all" data-i="allEvents">All events</option><option value="alerts" data-i="onlyAlerts">Alerts only</option><option value="certificate_changed" data-i="onlyChanges">Certificate changes</option></select></div>
+<div class="event-controls"><div class="event-chips"><strong id="eventTotal">0</strong><span data-i="eventsSaved">events saved</span><strong id="alertTotal" class="alert-number">0</strong><span data-i="alertsSaved">alerts</span></div><select id="eventFilter" aria-label="History filter" data-i-label="historyFilter"><option value="all" data-i="allEvents">All events</option><option value="alerts" data-i="onlyAlerts">Alerts only</option><option value="certificate_changed" data-i="onlyChanges">Certificate changes</option></select></div>
 <div id="eventRows"></div>
 <div id="eventEmpty" class="empty"><h3 data-i="historyEmpty">No matching events yet</h3><p data-i="historyEmptySub">The first result, status changes and certificate fingerprint changes appear here.</p></div>
 <div class="event-footer"><span id="eventCount"></span><button id="showMore" class="ghost" data-i="moreEvents" hidden>Show more</button></div>
 </section>
-<section class="info"><span>⌁</span><div><strong data-i="principle">Inspect, don't bypass.</strong> <span data-i="principleSub">CybWatch separates certificate expiry from chain and hostname verification. An untrusted certificate is never marked healthy.</span></div></section>
-<footer>CYBSPARK / CYBWATCH <span>•</span> <span data-i="footer">Read-only TLS checks. No telemetry.</span></footer>
+<section class="info"><div><strong data-i="principle">Inspect, don't bypass.</strong> <span data-i="principleSub">CybWatch separates certificate expiry from chain and hostname verification. An untrusted certificate is never marked healthy.</span></div></section>
+<footer><span>CybWatch 0.3.0</span><span data-i="private">Your targets stay on this machine.</span><span data-i="footer">Read-only TLS checks. No telemetry.</span></footer>
 </main></div>
 </body></html>

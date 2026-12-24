@@ -1,18 +1,10 @@
-<div align="center">
-
-![CybWatch — CybSpark](docs/cover.jpg)
-
-# ◈ CybWatch
-
-**Stay ahead of certificate expiry.**
+# CybWatch
 
 A lightweight, privacy-first TLS certificate monitor for system administrators and infrastructure engineers.
 
-[English](README.md) · [Русский](README.ru.md)
+[English](README.md) · [Русский](README.ru.md) · [Design system](DESIGN.md)
 
 [![Tests](https://github.com/CybSpark/CybWatch/actions/workflows/tests.yml/badge.svg)](https://github.com/CybSpark/CybWatch/actions)
-
-</div>
 
 CybWatch watches explicitly configured TLS endpoints, distinguishes certificate expiry from trust failures, and presents the results in a single local dashboard. No account, telemetry, database server or Grafana stack required.
 
@@ -38,6 +30,8 @@ For the real monitor on Windows, run `start-windows.cmd`; on Linux/macOS, run `s
 Download `CybWatch-Windows-x64.exe` and its SHA-256 checksum from [Releases](https://github.com/CybSpark/CybWatch/releases). No Python installation is needed for the executable. Double-click to start the local server and open http://127.0.0.1:8787. Keep the console window open while working; press Ctrl+C to stop the server. Targets are stored in `%LOCALAPPDATA%\\CybSpark\\CybWatch\\targets.json` by default; `--data` can override this.
 
 The executable is **unsigned** and may trigger Windows SmartScreen. Verify its SHA-256 against the published manifest before running; follow your organization's software approval policy. It is built and smoke-tested on a Windows GitHub Actions runner. Command-line options remain available: `CybWatch-Windows-x64.exe --help`.
+
+The previously published executable may still use the earlier interface until a new release is built.
 
 ## Screenshots
 
