@@ -38,11 +38,11 @@ Choose v0.3.3 for target-only JSON backup/merge, pause/resume and history filter
 
 ## Screenshots
 
-Screenshots from the preceding redesigned interface's automated Chromium test using **synthetic demo data**; they show the dashboard after opening a session.
+Actual v0.3.3 Chromium acceptance screenshots with **synthetic demo data** (CI run 51665565160); no real endpoints.
 
-![CybWatch desktop dashboard](docs/cybwatch-desktop.webp)
+![CybWatch desktop dashboard](docs/cybwatch-desktop-v0.3.3.png)
 
-[Mobile layout (Russian)](docs/cybwatch-mobile.webp)
+[Mobile layout (Russian)](docs/cybwatch-mobile-v0.3.3.png)
 
 ## Quick start
 
