@@ -39,6 +39,29 @@ def main():
                 expect(page.locator("#workspace")).to_be_hidden()
                 assert page.request.get(f"http://127.0.0.1:{server.server_port}/api/targets").status == 403
                 assert TOKEN not in page.content()
+                # Appearance is independent of authentication, uses OS preference,
+                # and remains available before unlocking a session.
+                page.emulate_media(color_scheme="dark")
+                expect(page.locator('[data-theme-mode="system"]')).to_have_attribute("aria-pressed","true")
+                assert page.evaluate("getComputedStyle(document.documentElement).colorScheme")=="dark"
+                page.get_by_role("button",name="Light theme",exact=True).click()
+                assert page.evaluate("getComputedStyle(document.documentElement).colorScheme")=="light"
+                page.reload()
+                expect(page.locator('[data-theme-mode="light"]')).to_have_attribute("aria-pressed","true")
+                assert page.evaluate("getComputedStyle(document.documentElement).colorScheme")=="light"
+                page.get_by_role("button",name="Light theme",exact=True).focus()
+                page.keyboard.press("Tab")
+                expect(page.get_by_role("button",name="Dark theme",exact=True)).to_be_focused()
+                assert page.evaluate("getComputedStyle(document.activeElement).outlineStyle")=="solid"
+                page.keyboard.press("Enter")
+                expect(page.locator('[data-theme-mode="dark"]')).to_have_attribute("aria-pressed","true")
+                page.reload()
+                assert page.evaluate("getComputedStyle(document.documentElement).colorScheme")=="dark"
+                page.get_by_role("button",name="System theme",exact=True).click()
+                page.emulate_media(color_scheme="light")
+                assert page.evaluate("getComputedStyle(document.documentElement).colorScheme")=="light"
+                expect(page.locator("#workspace")).to_be_hidden()
+                assert page.request.get(f"http://127.0.0.1:{server.server_port}/api/targets").status == 403
                 # Private session link unlocks the same tab, even after a bare URL.
                 page.goto(f"http://127.0.0.1:{server.server_port}/#session={TOKEN}")
                 page.locator("#rows tr").nth(3).wait_for()
@@ -120,12 +143,40 @@ def main():
                 expect(page.locator("#total")).to_have_text("5")
                 imported.get_by_role("button",name="Remove",exact=True).click()
                 expect(page.locator("#total")).to_have_text("4")
+                page.get_by_role("button",name="Light theme",exact=True).click()
                 page.screenshot(path=str(screenshots / "cybwatch-desktop.png"), full_page=True)
+                page.get_by_role("button",name="Dark theme",exact=True).click()
+                expect(page.locator("#total")).to_have_text("4")
+                expect(page.locator("#healthy")).to_have_text("1")
+                expect(page.locator("#warning")).to_have_text("1")
+                expect(page.locator("#issues")).to_have_text("2")
+                page.screenshot(path=str(screenshots / "cybwatch-dark-desktop.png"), full_page=True)
+                # Compare real foreground/background colors of controls and status
+                # badges, rather than only testing that a CSS class changed.
+                for mode in ("light","dark"):
+                    page.locator(f'[data-theme-mode="{mode}"]').click()
+                    contrasts=page.evaluate("""() => {
+                      const luminance = rgb => rgb.match(/\d+(?:\.\d+)?/g).slice(0,3)
+                        .map(n=>Number(n)/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4)
+                        .reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+                      return ["#refresh","#rows .badge.healthy","#rows .badge.warning",
+                        "#rows .badge.expired","#rows .badge.untrusted"].map(selector=>{
+                          const styles=getComputedStyle(document.querySelector(selector));
+                          const a=luminance(styles.color),b=luminance(styles.backgroundColor);
+                          return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+                        });
+                    }""")
+                    assert min(contrasts)>=4.5, (mode,contrasts)
+                page.get_by_role("button",name="Light theme",exact=True).click()
                 page.locator("#filter").select_option("issues")
                 assert page.locator("#rows tr").count() == 2
                 page.locator("#filter").select_option("all")
                 page.locator("#search").fill("portal")
                 assert page.locator("#rows tr").count() == 1
+                page.locator("#search").fill("no-synthetic-endpoint")
+                expect(page.locator("#rows tr")).to_have_count(0)
+                expect(page.locator("#empty")).to_be_visible()
+                expect(page.locator("#empty h3")).to_have_text("No matching endpoints")
                 page.locator("#search").fill("")
                 page.locator("#lang").click()
                 assert "Всего адресов" in page.locator("body").inner_text()
@@ -142,14 +193,31 @@ def main():
                 with page.expect_download() as downloaded:
                     page.get_by_role("link", name="↓ Скачать CSV").click()
                 assert "DEMO" in downloaded.value.suggested_filename
-                page.set_viewport_size({"width": 390, "height": 844})
-                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                for width in (320,390,768,1024,1440):
+                    page.set_viewport_size({"width":width,"height":844})
+                    for mode in ("light","dark"):
+                        page.locator(f'[data-theme-mode="{mode}"]').click()
+                        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), (width,mode)
+                        assert page.evaluate("getComputedStyle(document.documentElement).colorScheme")==mode
+                        expect(page.locator("#total")).to_have_text("4")
+                page.set_viewport_size({"width":390,"height":844})
+                page.locator('[data-theme-mode="light"]').click()
+                expect(page.locator('[data-theme-mode="light"]')).to_have_attribute("aria-label","Светлая тема")
                 page.screenshot(path=str(screenshots / "cybwatch-mobile.png"), full_page=True)
+                page.locator('[data-theme-mode="dark"]').click()
+                page.screenshot(path=str(screenshots / "cybwatch-dark-mobile.png"), full_page=True)
                 assert not errors, errors
                 offline = browser.new_page(viewport={"width":1440,"height":940})
                 remote_requests=[]
                 offline.on("request", lambda r: remote_requests.append(r.url) if r.url.startswith(("http:","https:")) else None)
+                offline.emulate_media(color_scheme="dark")
                 offline.goto((Path(__file__).resolve().parents[1]/"demo.html").as_uri())
+                expect(offline.locator('[data-theme-mode="system"]')).to_have_attribute("aria-pressed","true")
+                assert offline.evaluate("getComputedStyle(document.documentElement).colorScheme")=="dark"
+                offline.get_by_role("button",name="Light theme",exact=True).click()
+                assert offline.evaluate("getComputedStyle(document.documentElement).colorScheme")=="light"
+                offline.get_by_role("button",name="Dark theme",exact=True).click()
+                assert offline.evaluate("getComputedStyle(document.documentElement).colorScheme")=="dark"
                 expect(offline.locator("#total")).to_have_text("4")
                 assert offline.locator("#demoBanner").is_visible()
                 assert int(offline.locator("#eventTotal").inner_text())>4

@@ -1,19 +1,29 @@
 ---
 name: CybWatch
-description: Shared visual language for independent local-first professional tools.
+description: Unified CybSpark workbench; restrained blue certificate monitor.
 colors:
   primary: "#315C99"
   secondary: "#536171"
   tertiary: "#805B26"
-  neutral: "#F5F6F7"
+  neutral: "#E8EDF2"
   surface: "#FFFFFF"
-  on-surface: "#20272F"
-  muted: "#5D6773"
-  border: "#D5D9DE"
-  subtle: "#EDF0F2"
-  error: "#B42318"
-  success: "#21734E"
-  warning: "#805A14"
+  app: "#F7F9FB"
+  sidebar: "#EDF1F5"
+  on-surface: "#192532"
+  muted: "#556575"
+  border: "#DBE2E9"
+  subtle: "#F0F4F7"
+  error: "#A52720"
+  success: "#246D52"
+  warning: "#795017"
+  dark-primary: "#91C2FF"
+  dark-neutral: "#151B22"
+  dark-app: "#222A34"
+  dark-surface: "#293440"
+  dark-sidebar: "#1B242F"
+  dark-on-surface: "#E9EFF5"
+  dark-muted: "#ADBBC9"
+  dark-border: "#415060"
   focus: "#315C99"
 typography:
   headline-lg:
@@ -38,9 +48,10 @@ typography:
     lineHeight: 1.5
 rounded:
   none: 0px
-  sm: 3px
-  md: 5px
-  lg: 6px
+  sm: 8px
+  md: 11px
+  lg: 17px
+  shell: 24px
 spacing:
   xs: 4px
   sm: 8px
@@ -55,11 +66,12 @@ spacing:
 A calm, practical desktop workbench, not a SaaS marketing dashboard. A user opens
 the tool to complete one real task. Put that task and its outcome first; let
 the actual editor, document, or monitored targets supply the visual character.
-Use a neutral light workspace and a restrained per-product accent. All graphics
+Use a matte light or dark workspace and a restrained per-product accent. All graphics
 must be original, licensed, or actual synthetic application screenshots.
 
 ## Colors
-Shared neutral surfaces and text use the token values above. One primary accent
+Shared neutral surfaces and text use the token values above; semantic warning/error/success backgrounds adapt in both themes.
+The three keyboard-accessible appearance controls are Light, Dark and System. System follows the OS; the explicit mode is stored only under the local browser-origin preference key, never in the target backup, session token, history or API. If storage is unavailable, the controls still work during the current page. One primary accent
 per product, only for selection, focus and primary actions:
 - CybWatch: restrained blue #315C99 (trust/status tools).
 - CybShield: forest green #2D6A4F (document handling).
@@ -76,8 +88,7 @@ labels; no uppercase ornamental labels or invented slogans.
 
 ## Layout
 One functional hierarchy with a compact top bar, page title, real controls and
-result surface. Navigation, if needed, is compact and stable; don't waste a
-sidebar on one item. Keep actions next to the relevant field or result. Use
+result surface. The add-target panel sits beside the monitored target table on wide desktop; on narrower screens it stacks above the table. The status metrics are compact and history remains below, with the original filter and CSV controls. Keep actions next to the relevant field or result. Use
 aligned table rows, inspectable labels, separators and natural grouping rather
 than repeated decorative cards. Keep desktop information dense but readable.
 At narrow widths, stack only where needed, preserve actions and prevent overflow.
@@ -89,7 +100,7 @@ Flat surfaces and one-pixel borders. Shadows only for real overlapping layers
 fake depth. Status indicators use labels and restrained semantic tones.
 
 ## Shapes
-Small 3–6px radii, square table structures, consistent 34–40px common controls;
+Use rounded 8–17px controls and panels, 24px workspace shell, square table structures, consistent 34–40px common controls;
 touch controls on narrow screens at least 40px where practical. Pills only for
 compact real status tags, not every label.
 

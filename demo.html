@@ -5,329 +5,235 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="cybwatch-offline-demo" content="true">
 <title>CybWatch · Certificate monitor</title>
-<style>/* CybSpark Utility — CybWatch, see DESIGN.md. */
+<style>/* CybSpark Utility · CybWatch, see DESIGN.md. */
 :root {
   color-scheme: light;
-  --bg: #f5f6f7;
-  --panel: #fff;
-  --text: #20272f;
-  --muted: #5d6773;
-  --border: #d5d9de;
-  --subtle: #edf0f2;
-  --accent: #315c99;
-  --warn: #805a14;
-  --bad: #b42318;
-  --green: #21734e;
+  --bg: #E8EDF2; --app: #F7F9FB; --sidebar: #EDF1F5;
+  --panel: #FFFFFF; --text: #192532; --muted: #556575; --border: #DBE2E9;
+  --subtle: #F0F4F7; --accent: #315C99; --accent-hover: #264B82;
+  --on-accent: #FFFFFF; --focus: #315C99; --bad: #A52720; --warn: #795017;
+  --green: #246D52; --tint: #E0EAF8; --tint-text: #244F8B;
+  --warn-bg: #FFF3D9; --bad-bg: #FCE9E7; --good-bg: #E1F0E7;
+  --control: #8C9BA9; --shadow: #152B4512;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #151B22; --app: #222A34; --sidebar: #1B242F;
+  --panel: #293440; --text: #E9EFF5; --muted: #ADBBC9; --border: #415060;
+  --subtle: #222D39; --accent: #91C2FF; --accent-hover: #B1D7FF;
+  --on-accent: #122D4B; --focus: #A4CEFF; --bad: #FFADA6; --warn: #F0CC82;
+  --green: #A7E9BF; --tint: #304663; --tint-text: #B6D7FF;
+  --warn-bg: #45402E; --bad-bg: #4B3335; --good-bg: #314D41;
+  --control: #8092A4; --shadow: #00000045;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) {
+    color-scheme: dark;
+    --bg: #151B22; --app: #222A34; --sidebar: #1B242F;
+    --panel: #293440; --text: #E9EFF5; --muted: #ADBBC9; --border: #415060;
+    --subtle: #222D39; --accent: #91C2FF; --accent-hover: #B1D7FF;
+    --on-accent: #122D4B; --focus: #A4CEFF; --bad: #FFADA6; --warn: #F0CC82;
+    --green: #A7E9BF; --tint: #304663; --tint-text: #B6D7FF;
+    --warn-bg: #45402E; --bad-bg: #4B3335; --good-bg: #314D41;
+    --control: #8092A4; --shadow: #00000045;
+  }
 }
 * { box-sizing: border-box; }
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--text);
-  font: 14px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif;
-  font-variant-numeric: tabular-nums;
-}
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; font-variant-numeric: tabular-nums; }
 button, input, select { font: inherit; }
 button, a, input, select { -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; }
 button:disabled { opacity: .58; cursor: not-allowed; }
 a { color: inherit; text-decoration: none; }
 [hidden] { display: none !important; }
+h1,h2,h3,p { margin: 0; }
 .shell { min-height: 100vh; }
-main { max-width: 1336px; margin: 0 auto; padding: 0 32px 28px; }
-.topbar {
-  min-height: 62px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-bottom: 1px solid var(--border);
-  gap: 16px;
-}
-.brand { display: flex; align-items: baseline; gap: 12px; }
-.brand strong { font-size: 19px; font-weight: 720; letter-spacing: -.5px; }
+.app-bar { background: var(--app); border-bottom: 1px solid var(--border); }
+.topbar { max-width: 1680px; margin: auto; padding: 10px 24px; min-height: 76px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.brand { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.brand-icon { display: grid; place-items: center; flex: 0 0 42px; height: 42px; background: var(--accent); color: var(--on-accent); border-radius: 12px; }
+.brand-icon svg { width: 26px; height: 26px; }
+.brand strong { display: block; font-size: 19px; line-height: 1.3; font-weight: 720; letter-spacing: -.5px; }
 .brand small, .live { color: var(--muted); font-size: 12px; }
-.top-actions { display: flex; align-items: center; gap: 10px; }
-.ghost, .primary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 7px 12px;
-  border-radius: 4px;
-  white-space: nowrap;
-  font-weight: 600;
-  line-height: 1.4;
-}
-.ghost {
-  color: var(--text);
-  background: var(--panel);
-  border: 1px solid var(--border);
-}
-.ghost:hover:not(:disabled) { background: var(--subtle); border-color: #b0b7bf; }
-.primary { background: var(--accent); color: white; border: 1px solid var(--accent); }
-.primary:hover:not(:disabled) { background: #294d80; border-color: #294d80; }
-.page-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 24px 0 18px;
-}
-.page-head h1 {
-  font-size: 24px;
-  font-weight: 650;
-  letter-spacing: -.35px;
-  line-height: 1.3;
-  margin: 0 0 5px;
-}
-.page-head p, .panel-head p { margin: 0; color: var(--muted); }
-.metrics {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--panel);
-  margin: 0 0 22px;
-}
-.metric { padding: 12px 18px 14px; min-width: 0; }
+.top-actions { display: flex; align-items: center; justify-content: flex-end; gap: 9px; min-width: 0; }
+.live { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.live i { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: var(--green); }
+.theme-switch { display: inline-flex; gap: 2px; padding: 3px; border-radius: 13px; background: var(--subtle); }
+.theme-button { display: grid; place-items: center; width: 37px; height: 37px; padding: 7px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: var(--muted); }
+.theme-button svg { width: 20px; height: 20px; }
+.theme-button:hover { background: var(--panel); color: var(--text); }
+.theme-button[aria-pressed="true"] { background: var(--panel); border-color: var(--border); color: var(--accent); box-shadow: 0 1px 3px var(--shadow); }
+main { max-width: 1680px; margin: 0 auto; padding: 20px 16px 28px; min-width: 0; }
+#workspace { border: 1px solid var(--border); background: var(--app); border-radius: 24px; padding: 24px; box-shadow: 0 5px 16px var(--shadow); }
+.ghost, .primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 39px; padding: 7px 12px; border-radius: 11px; white-space: normal; font-size: 13px; font-weight: 650; line-height: 1.4; max-width: 100%; text-align: center; }
+.ghost { color: var(--text); background: var(--panel); border: 1px solid var(--border); }
+.ghost:hover:not(:disabled) { background: var(--subtle); border-color: var(--control); }
+.primary { background: var(--accent); color: var(--on-accent); border: 1px solid var(--accent); }
+.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+.page-head { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 0 0 18px; }
+.page-head h1 { font-size: 25px; font-weight: 690; letter-spacing: -.4px; line-height: 1.3; margin-bottom: 4px; }
+.page-head p, .panel-head p { color: var(--muted); }
+.metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: 15px; background: var(--panel); margin: 0 0 18px; }
+.metric { padding: 12px 16px 13px; min-width: 0; }
 .metric:not(:last-child) { border-right: 1px solid var(--border); }
-.metric-label { color: var(--muted); font-size: 12px; font-weight: 600; }
-.metric strong { display: block; font-size: 27px; font-weight: 680; margin: 0 0 2px; line-height: 1.4; }
-.metric small { color: var(--muted); font-size: 12px; }
+.metric-label { color: var(--muted); font-size: 12px; font-weight: 650; }
+.metric strong { display: block; font-size: 27px; font-weight: 680; margin: 0 0 2px; line-height: 1.35; }
+.metric small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .metric.good strong { color: var(--green); }
 .metric.warn strong { color: var(--warn); }
 .metric.bad strong { color: var(--bad); }
-.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 5px; }
-.panel-head {
-  padding: 16px 18px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 14px;
-}
-.panel-head h2 { margin: 0 0 3px; font-size: 18px; font-weight: 650; line-height: 1.35; }
-.panel-head p { font-size: 12px; }
-form {
-  display: grid;
-  grid-template-columns: 2.2fr .65fr 1.4fr .95fr auto;
-  gap: 10px;
-  align-items: end;
-  padding: 0 18px 16px;
-}
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 17px; min-width: 0; }
+.workspace-grid { display: grid; grid-template-columns: minmax(225px,250px) minmax(0,1fr); align-items: start; gap: 14px; }
+.target-entry { background: var(--sidebar); }
+.panel-head { padding: 16px 16px 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.panel-head > div { min-width: 0; }
+.panel-head h2 { margin: 0 0 3px; font-size: 18px; font-weight: 680; line-height: 1.35; }
+.panel-head p { font-size: 12px; overflow-wrap: anywhere; }
+#addForm { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px 9px; align-items: end; padding: 2px 15px 16px; }
+#addForm label:nth-child(-n+2), #addForm button { grid-column: 1 / -1; }
 label { min-width: 0; display: grid; gap: 4px; }
-label span { color: var(--muted); font-size: 12px; font-weight: 600; }
-input, select {
-  width: 100%;
-  min-width: 0;
-  height: 36px;
-  border: 1px solid #b8c0c8;
-  background: var(--panel);
-  color: var(--text);
-  border-radius: 4px;
-  padding: 6px 9px;
-}
+label span { color: var(--muted); font-size: 12px; font-weight: 650; }
+input, select { width: 100%; min-width: 0; min-height: 39px; border: 1px solid var(--control); background: var(--panel); color: var(--text); border-radius: 10px; padding: 7px 10px; }
 select { padding-right: 20px; }
-input:focus, select:focus, button:focus-visible, a:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
+input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 input::placeholder { color: var(--muted); }
-.filters { display: flex; gap: 10px; padding: 12px 18px; border-top: 1px solid var(--border); background: #fafbfc; }
-.filters input { max-width: 320px; }
-.filters select { max-width: 220px; }
+.config-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; min-width: 0; }
+.config-note { padding: 0 16px 12px; color: var(--muted); font-size: 12px; }
+#message { min-height: 0; margin: 0 16px; color: var(--tint-text); font-size: 12px; overflow-wrap: anywhere; }
+#message:not(:empty) { padding: 9px 10px; margin-bottom: 12px; background: var(--tint); border-radius: 10px; }
+#message.error { color: var(--bad); background: var(--bad-bg); }
+.filters { display: flex; gap: 10px; padding: 11px 16px; border-top: 1px solid var(--border); background: var(--subtle); }
+.filters input { flex: 1 1 220px; max-width: 340px; }
+.filters select { flex: 1 1 170px; max-width: 220px; }
 .table-wrap { overflow: auto; }
-table { width: 100%; border-collapse: collapse; min-width: 760px; text-align: left; }
-th {
-  padding: 9px 12px;
-  font-size: 12px;
-  font-weight: 650;
-  color: var(--muted);
-  background: var(--subtle);
-  border-block: 1px solid var(--border);
-}
-th:first-child, td:first-child { padding-left: 18px; }
-th:last-child, td:last-child { padding-right: 18px; }
+table { width: 100%; border-collapse: collapse; min-width: 0; text-align: left; }
+th { padding: 8px 10px; font-size: 12px; font-weight: 650; color: var(--muted); background: var(--subtle); border-block: 1px solid var(--border); }
+th:first-child, td:first-child { padding-left: 16px; }
+th:last-child, td:last-child { padding-right: 16px; }
 th:nth-child(3), td:nth-child(3) { text-align: right; }
 th:nth-child(4), td:nth-child(4) { white-space: nowrap; }
-td {
-  padding: 11px 12px;
-  border-bottom: 1px solid var(--border);
-  vertical-align: middle;
-}
+td { padding: 12px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 tr:last-child td { border-bottom: 0; }
-td strong { display: block; font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
+tbody tr:hover { background: var(--subtle); }
+td strong { display: block; font-size: 14px; font-weight: 680; overflow-wrap: anywhere; }
 td small { display: block; max-width: 260px; color: var(--muted); overflow-wrap: anywhere; font-size: 12px; }
 td:first-child small:first-of-type { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: 11px; }
-.badge {
-  display: inline-block;
-  max-width: 100%;
-  padding: 2px 6px;
-  color: var(--muted);
-  background: var(--subtle);
-  border-radius: 3px;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: normal;
-}
-.badge.healthy { color: var(--green); background: #eaf3ed; }
-.badge.warning { color: var(--warn); background: #fbf3e3; }
-.badge.expired, .badge.untrusted, .badge.not_yet_valid, .badge.unreachable {
-  color: var(--bad);
-  background: #faedeb;
-}
-.table-actions { display: flex; gap: 7px; }
-.table-actions button {
-  min-height: 34px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  color: var(--accent);
-  border-radius: 4px;
-  padding: 5px 10px;
-  white-space: nowrap;
-  font-size: 12px;
-  font-weight: 600;
-}
-.table-actions button:hover { background: var(--subtle); border-color: #b0b7bf; }
+.badge { display: inline-block; max-width: 100%; padding: 3px 8px; color: var(--muted); background: var(--subtle); border-radius: 8px; font-size: 12px; font-weight: 650; white-space: normal; }
+.badge.healthy { color: var(--green); background: var(--good-bg); }
+.badge.warning { color: var(--warn); background: var(--warn-bg); }
+.badge.expired, .badge.untrusted, .badge.not_yet_valid, .badge.unreachable { color: var(--bad); background: var(--bad-bg); }
+.table-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.table-actions button { min-height: 34px; background: var(--panel); border: 1px solid var(--border); color: var(--accent); border-radius: 9px; padding: 5px 9px; white-space: nowrap; font-size: 12px; font-weight: 650; }
+.table-actions button:hover:not(:disabled) { background: var(--subtle); border-color: var(--control); }
 .table-actions .del { color: var(--muted); }
-.table-actions .del:hover { border-color: var(--bad); color: var(--bad); background: #faedeb; }
-#message { min-height: 0; padding: 0 18px; color: var(--accent); font-size: 12px; }
-#message:not(:empty) { padding-bottom: 12px; }
-#message.error { color: var(--bad); }
-.empty { padding: 30px 18px; color: var(--muted); text-align: center; }
+.table-actions .del:hover { border-color: var(--bad); color: var(--bad); background: var(--bad-bg); }
+.table-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.empty { padding: 30px 16px; color: var(--muted); text-align: center; }
 .empty h3 { margin: 0 0 5px; color: var(--text); font-size: 15px; font-weight: 650; }
-.empty p { margin: 0; font-size: 13px; }
-.info {
-  margin: 18px 0;
-  padding: 10px 12px;
-  border-left: 3px solid #aeb8c4;
-  color: var(--muted);
-  background: var(--subtle);
-  font-size: 12px;
-}
+.empty p { font-size: 13px; }
+.info { margin: 16px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 11px; color: var(--muted); background: var(--subtle); font-size: 12px; }
 .info strong { color: var(--text); }
-.demo-note { margin: 18px 0 0; border-left-color: var(--warn); background: #fbf3e3; }
+.demo-note { margin: 0 0 15px; background: var(--warn-bg); border-color: transparent; }
 .demo-note strong { color: var(--warn); }
-.event-panel { margin-top: 22px; }
-.event-controls {
-  padding: 0 18px 13px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-}
+.event-panel { margin-top: 16px; }
+.event-controls { padding: 0 16px 13px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .event-chips { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 12px; flex-wrap: wrap; }
 .event-chips strong { color: var(--text); font-size: 15px; }
 .event-chips .alert-number { color: var(--bad); margin-left: 12px; }
-.event-controls select { max-width: 260px; }
-.event-row {
-  padding: 11px 18px;
-  border-top: 1px solid var(--border);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: start;
-}
-.event-row strong, .event-row small { display: block; overflow-wrap: anywhere; }
+.history-filters { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; min-width: 0; }
+.history-filters select { width: auto; min-width: 0; max-width: 230px; flex: 0 1 auto; }
+#eventTarget { max-width: 230px; }
+.event-row { padding: 12px 16px; border-top: 1px solid var(--border); display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px; align-items: start; }
+.event-row strong,.event-row small { display: block; overflow-wrap: anywhere; }
 .event-row small { color: var(--muted); font-size: 12px; }
 .event-meta { text-align: right; white-space: nowrap; }
 .event-meta .badge.healthy { background: var(--subtle); color: var(--muted); }
 .event-meta small { margin-top: 4px; }
-.event-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  color: var(--muted);
-  font-size: 12px;
-  gap: 10px;
-  padding: 12px 18px;
-  border-top: 1px solid var(--border);
-}
+.event-footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; color: var(--muted); font-size: 12px; gap: 10px; padding: 11px 16px; border-top: 1px solid var(--border); }
 .event-panel .empty { padding: 22px; }
-footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 12px; color: var(--muted); margin-top: 24px; }
-@media (max-width: 960px) {
-  main { padding-inline: 20px; }
-  form { grid-template-columns: 2fr 1fr 1fr; }
-  form label:nth-child(3) { grid-row: 2; grid-column: 1 / 2; }
-  form button { grid-row: 2; grid-column: 2 / 4; }
+footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 12px; color: var(--muted); margin-top: 14px; }
+.session-panel { margin: 12px auto 0; padding-bottom: 16px; max-width: 680px; }
+.session-panel form { display: flex; align-items: end; gap: 12px; padding: 12px 20px; flex-wrap: wrap; }
+.session-panel form label { flex: 1; min-width: min(100%,180px); }
+.session-panel input { width: 100%; }
+.session-panel #sessionMessage { padding: 0 20px; color: var(--bad); font-size: 13px; overflow-wrap: anywhere; }
+@media (max-width: 1160px) {
+  .workspace-grid { grid-template-columns: minmax(0,1fr); }
+  #addForm { grid-template-columns: minmax(0,2fr) minmax(0,1.3fr) minmax(0,.65fr) minmax(0,.95fr) auto; }
+  #addForm label:nth-child(-n+2), #addForm button { grid-column: auto; }
 }
-@media (max-width: 740px) {
+@media (max-width: 900px) {
   main { padding-inline: 12px; }
-  .topbar { flex-wrap: wrap; gap: 8px; padding: 12px 0; }
-  .top-actions { gap: 8px; }
-  .brand { gap: 8px; }
-  .ghost, .primary, input, select { min-height: 40px; }
+  #workspace { padding: 18px; border-radius: 19px; }
+  #addForm { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #addForm button { grid-column: 1 / -1; }
+  .topbar { flex-wrap: wrap; gap: 10px; padding-inline: 16px; }
   .top-actions { flex-wrap: wrap; }
-  .top-actions .ghost { padding-inline: 10px; }
-  .page-head { align-items: start; flex-direction: column; gap: 12px; padding: 20px 0 14px; }
-  .page-head #refresh { width: 100%; }
-  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 16px; }
-  .metric { padding: 11px 12px; }
-  .metric:nth-child(even) { border-right: 0; }
-  .metric:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
-  .metric strong { font-size: 25px; }
-  .panel-head { padding: 14px 12px; flex-wrap: wrap; }
-  .panel-head h2 { font-size: 17px; }
-  form { padding: 0 12px 14px; grid-template-columns: 1.45fr 1fr; }
-  form label:nth-child(3) { grid-row: 2; grid-column: 1; }
-  form button { grid-row: 3; grid-column: 1 / 3; }
-  .filters { padding: 10px 12px; flex-wrap: wrap; }
-  .filters input, .filters select { max-width: 100%; }
+}
+@media (max-width: 820px) {
   .table-wrap { overflow: visible; }
   table { min-width: 0; display: block; }
   thead { display: none; }
   tbody { display: block; }
-  tr {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px 12px;
-    border-top: 1px solid var(--border);
-    padding: 13px 12px;
-  }
-  td, td:first-child, td:last-child { padding: 0; border: 0; display: block; min-width: 0; text-align: left; }
+  tr { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px 12px; border-top: 1px solid var(--border); padding: 13px 12px; }
+  td,td:first-child,td:last-child { padding: 0; border: 0; display: block; min-width: 0; text-align: left; }
+  td:nth-child(3) { text-align: left; }
   td::before { content: attr(data-label); font-size: 12px; color: var(--muted); display: block; margin-bottom: 3px; }
-  td:first-child, td:last-child, td:nth-child(2) { grid-column: 1 / -1; }
-  td:first-child::before, td:last-child::before { display: none; }
+  td:first-child,td:last-child,td:nth-child(2) { grid-column: 1 / -1; }
+  td:first-child::before,td:last-child::before { display: none; }
   td small { max-width: none; }
   .table-actions button { flex: 1; min-height: 40px; }
-  .event-panel { margin-top: 16px; }
-  .event-controls, .event-footer { padding: 10px 12px; }
-  .event-row { padding: 12px; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}
+@media (max-width: 600px) {
+  main { padding: 12px 8px 20px; }
+  #workspace { padding: 12px; border-radius: 17px; }
+  .topbar { padding: 10px 12px; }
+  .top-actions { gap: 7px; justify-content: flex-start; }
+  .theme-button { width: 36px; height: 37px; }
+  .ghost,.primary,input,select { min-height: 40px; }
+  .page-head { align-items: start; flex-direction: column; gap: 10px; }
+  .page-head #refresh { width: 100%; }
+  .metrics { grid-template-columns: repeat(2,minmax(0,1fr)); margin-bottom: 14px; }
+  .metric { padding: 10px 12px; }
+  .metric:nth-child(even) { border-right: 0; }
+  .metric:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
+  .metric strong { font-size: 24px; }
+  .workspace-grid { gap: 12px; }
+  .panel-head { padding: 14px 12px; }
+  .panel-head h2 { font-size: 17px; }
+  #addForm { padding-inline: 12px; }
+  #addForm label:nth-child(-n+2) { grid-column: 1 / -1; }
+  .filters { padding: 10px 12px; flex-wrap: wrap; }
+  .filters input,.filters select { max-width: 100%; flex: 1 1 100%; }
+  .config-actions,.history-filters { justify-content: flex-start; width: 100%; }
+  .config-actions .ghost { flex: 1 1 auto; }
+  .history-filters select,#eventTarget { width: 100%; max-width: 100%; flex: 1 1 100%; }
+  .config-note { padding-inline: 12px; }
+  #message { margin-inline: 12px; }
+  .event-panel { margin-top: 12px; }
+  .event-controls,.event-footer { padding: 10px 12px; }
+  .event-row { padding: 12px; grid-template-columns: minmax(0,1fr); gap: 8px; }
   .event-meta { text-align: left; white-space: normal; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .event-meta small { margin: 0; }
-  .event-controls select { max-width: 100%; }
-}
-
-/* Session gate is separate from the protected workbench. */
-.session-panel{margin-top:24px;padding-bottom:16px;max-width:680px}.session-panel form{display:flex;align-items:end;gap:12px;padding:12px 20px;flex-wrap:wrap}.session-panel form label{flex:1;min-width:180px}.session-panel input{width:100%}.session-panel #sessionMessage{padding:0 20px;color:var(--error,#B42318);font-size:13px;overflow-wrap:anywhere}
-
-/* Target configuration and history controls remain secondary to the check. */
-.config-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;min-width:0}
-.config-note{padding:0 18px 12px;color:var(--muted);font-size:12px}
-.table-actions{flex-wrap:wrap}
-.table-actions button:disabled{opacity:.5;cursor:not-allowed}
-.table-actions button:disabled:hover{background:var(--panel);border-color:var(--border)}
-.history-filters{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap;min-width:0}
-.history-filters select{width:auto;min-width:0;max-width:230px;flex:0 1 auto}
-#eventTarget{max-width:230px}
-@media(max-width:740px){
- .config-actions,.history-filters{justify-content:flex-start;width:100%}
- .config-actions .ghost{flex:1 1 auto}
- .history-filters select,#eventTarget{width:100%;max-width:100%;flex:1 1 100%}
- .config-note{padding-inline:12px}
 }
 </style>
 
 </head>
 <body>
 <div class="shell">
+<header class="app-bar"><div class="topbar">
+  <div class="brand"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 3.5h8l4 4v5.5M7.5 3.5A2.5 2.5 0 0 0 5 6v12a2.5 2.5 0 0 0 2.5 2.5H11M15.5 3.5v4.5H19.5M8.5 8h3.5M8.5 11.5h4"/><circle cx="17" cy="17" r="4.25"/><path d="M17 14.8V17l1.5 1"/></svg></span><div><strong>CybWatch</strong><small data-i="preview">0.3.3 · Design preview</small></div></div>
+  <div class="top-actions">
+    <span class="live"><i aria-hidden="true"></i><span data-i="live">Local monitor</span></span>
+    <div class="theme-switch" id="theme-switch" role="group" aria-label="Appearance" data-i-label="appearance">
+      <button type="button" class="theme-button" data-theme-mode="light" data-i-label="themeLight" aria-pressed="false" aria-label="Light theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg></button>
+      <button type="button" class="theme-button" data-theme-mode="dark" data-i-label="themeDark" aria-pressed="false" aria-label="Dark theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M20.5 15.4A9.2 9.2 0 0 1 8.6 3.5a9.2 9.2 0 1 0 11.9 11.9Z"/></svg></button>
+      <button type="button" class="theme-button" data-theme-mode="system" data-i-label="themeSystem" aria-pressed="true" aria-label="System theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="4" width="18" height="13" rx="3"/><path d="M12 17v4m-5 0h10"/></svg></button>
+    </div>
+    <button id="lang" class="ghost" aria-label="Change language">RU</button><button id="notify" class="ghost" data-i="notifications">Notifications</button>
+  </div>
+</div></header>
 <main>
-<header class="topbar">
-  <div class="brand"><strong>CybWatch</strong><small>by CybSpark</small></div>
-  <div class="top-actions"><span class="live" data-i="live">Local monitor</span><button id="lang" class="ghost" aria-label="Change language">RU</button><button id="notify" class="ghost" data-i="notifications">Notifications</button></div>
-</header>
 <section class="panel session-panel" id="sessionGate" hidden>
   <div class="panel-head"><div><h2 data-i="sessionTitle">Open your local session</h2><p data-i="sessionHelp">Open the private dashboard link shown in the CybWatch console, or enter its session key. Do not share the link or key.</p></div></div>
   <form id="sessionForm">
@@ -348,7 +254,18 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 12px; color: 
 <div class="metric warn"><div class="metric-label" data-i="warning">Expiring soon</div><strong id="warning">0</strong><small data-i="threshold">Within alert threshold</small></div>
 <div class="metric bad"><div class="metric-label" data-i="issues">Needs attention</div><strong id="issues">0</strong><small data-i="issuesSub">Expiry, trust or connection</small></div>
 </section>
-<section class="panel">
+<div class="workspace-grid">
+<aside class="panel target-entry" aria-labelledby="addHeading">
+<div class="panel-head"><div><h2 id="addHeading" data-i="addHeading">Add endpoint</h2><p data-i="addHelp">Host and alert threshold.</p></div></div>
+<form id="addForm">
+<label><span data-i="host">Hostname / IP</span><input id="host" required placeholder="example.com" maxlength="253"></label>
+<label><span data-i="label">Label</span><input id="label" placeholder="Production" maxlength="80"></label>
+<label><span data-i="port">Port</span><input id="port" type="number" min="1" max="65535" value="443" required></label>
+<label><span data-i="days">Warn (days)</span><input id="days" type="number" min="1" max="365" value="30" required></label>
+<button class="primary" type="submit" data-i="add">+ Add target</button>
+</form>
+</aside>
+<section class="panel target-panel">
 <div class="panel-head">
   <div><h2 data-i="targets">Monitored endpoints</h2><p id="sync" aria-live="polite"></p></div>
   <div class="config-actions">
@@ -359,18 +276,13 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 12px; color: 
   </div>
 </div>
 <p id="offlineImportNote" class="config-note" data-i="offlineImport" hidden>JSON import requires the running app; this offline preview never reads local files.</p>
-<form id="addForm">
-<label><span data-i="host">Hostname / IP</span><input id="host" required placeholder="example.com" maxlength="253"></label>
-<label><span data-i="port">Port</span><input id="port" type="number" min="1" max="65535" value="443" required></label>
-<label><span data-i="label">Label</span><input id="label" placeholder="Production" maxlength="80"></label>
-<label><span data-i="days">Warn (days)</span><input id="days" type="number" min="1" max="365" value="30" required></label>
-<button class="primary" type="submit" data-i="add">+ Add target</button>
-</form>
+
 <div id="message" role="status" aria-live="polite"></div>
 <div class="filters"><input id="search" type="search" placeholder="Search endpoints" aria-label="Search endpoints" data-i-label="search"><select id="filter" aria-label="Filter by status" data-i-label="statusFilter"><option value="all" data-i="all">All statuses</option><option value="healthy" data-i="healthy">Healthy</option><option value="warning" data-i="warning">Expiring soon</option><option value="issues" data-i="issues">Needs attention</option><option value="pending" data-i="pending">Pending</option><option value="paused" data-i="paused">Paused</option></select></div>
 <div class="table-wrap"><table aria-label="Monitored endpoints" data-i-label="targets"><thead><tr><th scope="col" data-i="endpoint">Endpoint</th><th scope="col" data-i="status">Status</th><th scope="col" data-i="remaining">Days left</th><th scope="col" data-i="expiry">Expiry UTC</th><th scope="col" data-i="trust">Trust</th><th scope="col" data-i="actions">Actions</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div id="empty" class="empty"><h3 data-i="empty">No endpoints yet</h3><p data-i="emptySub">Add a hostname to begin checking its TLS certificate.</p></div>
 </section>
+</div>
 <section class="panel event-panel" aria-label="Certificate history" data-i-label="history">
 <div class="panel-head"><div><h2 data-i="history">Certificate history &amp; alerts</h2><p data-i="historyIntro">Events are saved locally while the monitor is running, even if this tab is closed.</p></div><a class="ghost" href="/api/history/export" data-i="historyExport">↓ History CSV</a></div>
 <div class="event-controls"><div class="event-chips"><strong id="eventTotal">0</strong><span data-i="eventsSaved">events saved</span><strong id="alertTotal" class="alert-number">0</strong><span data-i="alertsSaved">alerts</span></div><div class="history-filters">
@@ -407,8 +319,8 @@ if(!offlineDemo&&!consumeSessionLink()) {
 const en={overview:"Overview",local:"Local workspace",private:"Local storage; DNS and TLS reveal endpoint names to network peers.",notifications:"Notifications",live:"Local monitor",secure:"CERTIFICATE INTELLIGENCE",title:"Certificate monitor",intro:"Check TLS expiry, certificate trust and connection status.",checkAll:"Check all",total:"Total targets",tracked:"Endpoints tracked",healthy:"Healthy",verified:"Valid and trusted",warning:"Expiring soon",threshold:"Within alert threshold",issues:"Needs attention",issuesSub:"Expiry, trust or connection",targets:"Monitored endpoints",export:"↓ Export CSV",host:"Hostname / IP",port:"Port",label:"Label",days:"Warn (days)",add:"+ Add target",all:"All statuses",pending:"Pending",endpoint:"Endpoint",status:"Status",remaining:"Days left",expiry:"Expiry UTC",trust:"Trust",actions:"Actions",empty:"No endpoints yet",emptySub:"Add a hostname to begin checking its TLS certificate.",principle:"Inspect, don't bypass.",principleSub:"CybWatch separates certificate expiry from chain and hostname verification. An untrusted certificate is never marked healthy.",footer:"Read-only TLS checks. No telemetry.",expired:"Expired",untrusted:"Untrusted",not_yet_valid:"Not yet valid",unreachable:"Unreachable",yes:"Verified",no:"Not verified",check:"Check",remove:"Remove",search:"Search endpoints",noMatch:"No matching endpoints",confirm:"Remove this target from local monitoring?",queued:"Check queued. Results will refresh automatically.",added:"Target added. Inspecting certificate…",removed:"Target removed.",updated:"Auto-check every",seconds:"s · last refreshed",notificationOn:"Browser notifications enabled for this open dashboard.",notificationOff:"Browser notification permission unavailable or denied.",notifyTitle:"Certificate needs attention",requestError:"Request failed"};
 const ru={overview:"Обзор",local:"Локальный режим",private:"Данные хранятся локально; DNS и TLS раскрывают имена адресов сетевым участникам.",notifications:"Уведомления",live:"Локальный монитор",secure:"КОНТРОЛЬ СЕРТИФИКАТОВ",title:"Мониторинг сертификатов",intro:"Сроки действия TLS-сертификатов, доверие и состояние соединения.",checkAll:"Проверить все",total:"Всего адресов",tracked:"На мониторинге",healthy:"В норме",verified:"Действительны и доверены",warning:"Скоро истекают",threshold:"В пределах порога",issues:"Требуют внимания",issuesSub:"Срок, доверие или связь",targets:"Наблюдаемые адреса",export:"↓ Скачать CSV",host:"Домен / IP",port:"Порт",label:"Название",days:"Порог (дни)",add:"+ Добавить",all:"Все статусы",pending:"Ожидает",endpoint:"Адрес",status:"Статус",remaining:"Осталось дней",expiry:"Истекает (UTC)",trust:"Доверие",actions:"Действия",empty:"Пока нет адресов",emptySub:"Добавьте домен для проверки TLS-сертификата.",principle:"Проверка без обхода.",principleSub:"Срок действия оценивается отдельно от доверия цепочке и проверки имени. Недоверенный сертификат никогда не помечается как исправный.",footer:"Только проверка TLS. Без телеметрии.",expired:"Истёк",untrusted:"Не доверен",not_yet_valid:"Ещё не действует",unreachable:"Недоступен",yes:"Проверено",no:"Не проверено",check:"Проверить",remove:"Удалить",search:"Поиск адресов",noMatch:"Нет совпадений",confirm:"Удалить адрес из локального мониторинга?",queued:"Проверка запущена. Результаты обновятся автоматически.",added:"Адрес добавлен. Проверяем сертификат…",removed:"Адрес удалён.",updated:"Автопроверка каждые",seconds:"с · обновлено",notificationOn:"Уведомления включены для открытой панели.",notificationOff:"Уведомления недоступны или запрещены браузером.",notifyTitle:"Требуется внимание",requestError:"Ошибка запроса"};
 let language="en";try{language=localStorage.getItem("cybwatch-language")==="ru"?"ru":"en"}catch{}
-Object.assign(en,{summary:"Certificate summary",statusFilter:"Filter by status",historyFilter:"History filter",changeLanguage:"Switch to Russian"});
-Object.assign(ru,{summary:"Сводка сертификатов",statusFilter:"Фильтр по статусу",historyFilter:"Фильтр истории",changeLanguage:"Переключить на английский"});
+Object.assign(en,{preview:"0.3.3 · Design preview",appearance:"Appearance",themeLight:"Light theme",themeDark:"Dark theme",themeSystem:"System theme",addHeading:"Add endpoint",addHelp:"Host and alert threshold.",summary:"Certificate summary",statusFilter:"Filter by status",historyFilter:"History filter",changeLanguage:"Switch to Russian"});
+Object.assign(ru,{preview:"0.3.3 · Предпросмотр",appearance:"Оформление",themeLight:"Светлая тема",themeDark:"Тёмная тема",themeSystem:"Системная тема",addHeading:"Добавить адрес",addHelp:"Адрес и порог оповещения.",summary:"Сводка сертификатов",statusFilter:"Фильтр по статусу",historyFilter:"Фильтр истории",changeLanguage:"Переключить на английский"});
 en.demoBanner="DEMO · Simulated results only. No TLS connections are made.";
 ru.demoBanner="ДЕМО · Только синтетические данные. TLS-соединения не выполняются.";
 Object.assign(en,{history:"Certificate history & alerts",historyIntro:"Events are saved locally while the monitor is running, even if this tab is closed.",historyExport:"↓ History CSV",eventsSaved:"events saved",alertsSaved:"alerts",allEvents:"All events",onlyAlerts:"Alerts only",onlyChanges:"Certificate changes",historyEmpty:"No matching events yet",historyEmptySub:"The first result, status changes and certificate fingerprint changes appear here.",moreEvents:"Show more",first_check:"First check",status_changed:"Status changed",certificate_changed:"Certificate changed",alert:"Alert",eventInfo:"Event",eventLimit:"Last 500 events retained",showing:"Showing",of:"of",certificateObserved:"Observed unverified certificate",certificateVerified:"Observed verified certificate",fingerprint:"SHA-256",previous:"Previous",newValue:"New",additionalEvents:"new certificate events; see the local log"});
@@ -434,10 +346,22 @@ ru.historyIntro+=" CSV содержит все сохранённые событ
 en.checkAll="Check active targets";ru.checkAll="Проверить активные";
 let targets=[],events=[],seenEvents=new Set(),ready=false,notifications=false,interval=900,lastSync=null,loading=false,eventLimit=20,historyTargetSignature="";
 const tr=k=>(language==="ru"?ru:en)[k]||k;
+const themeModes=["light","dark","system"];
+let themeMode="system";
+try{const value=localStorage.getItem("cybwatch-theme");if(themeModes.includes(value))themeMode=value}catch{}
+function applyTheme(mode,persist=false){
+  if(!themeModes.includes(mode))return;
+  themeMode=mode;document.documentElement.dataset.theme=mode;
+  for(const button of document.querySelectorAll("[data-theme-mode]")){
+    button.setAttribute("aria-pressed",String(button.dataset.themeMode===mode));
+    button.title=tr(button.dataset.iLabel);
+  }
+  if(persist)try{localStorage.setItem("cybwatch-theme",mode)}catch{}
+}
 const issue=s=>!["healthy","warning","pending","paused"].includes(s);
 const status=t=>t.paused?"paused":(t.awaiting_refresh?"pending":(t.result?.status||"pending"));
 const endpointText=t=>(t.host.includes(":")?"["+t.host+"]":t.host)+":"+t.port;
-function translate(){document.documentElement.lang=language;document.querySelectorAll("[data-i]").forEach(el=>{el.textContent=tr(el.dataset.i)});document.querySelectorAll("[data-i-label]").forEach(el=>{el.setAttribute("aria-label",tr(el.dataset.iLabel))});$("lang").setAttribute("aria-label",tr("changeLanguage"));$("lang").textContent=language==="en"?"RU":"EN";$("search").placeholder=tr("search");render()}
+function translate(){document.documentElement.lang=language;document.querySelectorAll("[data-i]").forEach(el=>{el.textContent=tr(el.dataset.i)});document.querySelectorAll("[data-i-label]").forEach(el=>{el.setAttribute("aria-label",tr(el.dataset.iLabel))});$("lang").setAttribute("aria-label",tr("changeLanguage"));$("lang").textContent=language==="en"?"RU":"EN";$("search").placeholder=tr("search");applyTheme(themeMode);render()}
 function notifyText(s,error=false){$("message").textContent=s;$("message").classList.toggle("error",error)}
 
 const demoRows = [
@@ -616,6 +540,7 @@ $("importFile").addEventListener("change",async()=>{
 for(const id of ["eventFilter","eventTarget","eventWindow"])$(id).addEventListener("change",()=>{eventLimit=20;renderHistory()});
 $("showMore").addEventListener("click",()=>{eventLimit+=20;renderHistory()});
 $("search").addEventListener("input",render);$("filter").addEventListener("change",render);
+document.querySelectorAll("[data-theme-mode]").forEach(b=>b.addEventListener("click",()=>applyTheme(b.dataset.themeMode,true)));
 $("lang").addEventListener("click",()=>{language=language==="en"?"ru":"en";try{localStorage.setItem("cybwatch-language",language)}catch{};translate()});
 $("notify").addEventListener("click",async()=>{try{notifications=typeof Notification!=="undefined"&&await Notification.requestPermission()==="granted"}catch{notifications=false}notifyText(tr(notifications?"notificationOn":"notificationOff"),!notifications)});
 function forgetSession() {
