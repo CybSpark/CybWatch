@@ -1,5 +1,6 @@
 import csv
 import io
+import ipaddress
 import json
 import ssl
 import socket
@@ -26,7 +27,7 @@ def make_cert(now, start=-1, end=45):
             .public_key(key.public_key()).serial_number(x509.random_serial_number())
             .not_valid_before(now + timedelta(days=start))
             .not_valid_after(now + timedelta(days=end))
-            .add_extension(x509.SubjectAlternativeName([x509.DNSName("localhost")]), critical=False)
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName("localhost"), x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]), critical=False)
             .sign(key, hashes.SHA256()))
     return cert, key
 
@@ -197,13 +198,15 @@ class LiveTLSTest(unittest.TestCase):
             ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             ctx.load_cert_chain(cert_path,key_path)
             with socket.socket() as listener:
-                listener.bind(("127.0.0.1",0));listener.listen(2);listener.settimeout(4)
+                listener.bind(("127.0.0.1",0));listener.listen(2);listener.settimeout(10)
+                accepted=[]
                 def serve():
                     for _ in range(2):
                         try:
                             raw,_=listener.accept()
+                            accepted.append(True)
                             with raw:
-                                raw.settimeout(3)
+                                raw.settimeout(8)
                                 try:
                                     with ctx.wrap_socket(raw,server_side=True):
                                         pass
@@ -212,9 +215,13 @@ class LiveTLSTest(unittest.TestCase):
                         except TimeoutError:
                             break
                 thread=threading.Thread(target=serve,daemon=True);thread.start()
-                result=probe("localhost",listener.getsockname()[1],30,timeout=3)
-                thread.join(5)
-                self.assertEqual(result["status"],"untrusted")
+                # Literal address matches the bound listener and SAN. Use the
+                # normal total timeout, including system trust initialization.
+                result=probe("127.0.0.1",listener.getsockname()[1],30)
+                thread.join(11)
+                self.assertEqual(result["status"],"untrusted", result.get("error"))
+                self.assertEqual(len(accepted),2,"Expected verification and separate metadata handshake")
+                self.assertIn("Verification failed on the first connection",result["error"])
                 self.assertFalse(result["trusted"])
                 self.assertGreaterEqual(result["days"],44)
                 self.assertIn("CN=localhost",result["issuer"])
