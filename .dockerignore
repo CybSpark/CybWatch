@@ -4,3 +4,6 @@ __pycache__
 data
 tests
 *.pyc
+
+rust-core/target
+rust-preview-notices

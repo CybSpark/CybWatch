@@ -30,6 +30,8 @@ from urllib.parse import urlsplit
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
 
+from native_policy import NativePolicy, delta_us, FIRST, STATUS, CERTIFICATE, ALERT, REMEMBER
+
 WEB = Path(__file__).parent / "web"
 TIMEOUT = 8
 MAX_TARGETS = 100
@@ -47,6 +49,8 @@ MAX_CERT_FIELD = 2048
 STATUSES = {"healthy", "warning", "expired", "not_yet_valid", "untrusted", "unreachable"}
 TOKEN = secrets.token_urlsafe(32)
 LOG = logging.getLogger("cybwatch")
+# Explicit opt-in before worker threads start; default Python reference.
+RUST_POLICY = None
 
 
 def utcnow():
@@ -109,7 +113,7 @@ def normalize(host, port=443):
     return host, port
 
 
-def classify(not_before, not_after, now, trusted, warn_days):
+def classify_reference(not_before, not_after, now, trusted, warn_days):
     days = math.ceil((not_after - now).total_seconds() / 86400)
     if now >= not_after:
         return "expired", days
@@ -120,6 +124,36 @@ def classify(not_before, not_after, now, trusted, warn_days):
     if days <= warn_days:
         return "warning", days
     return "healthy", days
+
+
+def classify(not_before, not_after, now, trusted, warn_days):
+    reference = classify_reference(not_before, not_after, now, trusted, warn_days)
+    native = RUST_POLICY
+    if native is None or type(trusted) is not bool or type(warn_days) is not int or not 1 <= warn_days <= 365:
+        return reference
+    return native.guarded(reference, lambda: native.classify(
+        delta_us(not_before - now), delta_us(not_after - now), trusted, warn_days))
+
+
+def event_plan_reference(previous, current, previous_cert, cert):
+    flags = FIRST if previous is None else STATUS if previous != current else 0
+    if flags and current != "healthy":
+        flags |= ALERT
+    if cert:
+        flags |= REMEMBER
+        if previous_cert and cert["fingerprint"] != previous_cert["fingerprint"]:
+            flags |= CERTIFICATE
+    return flags
+
+
+def event_plan(previous, current, previous_cert, cert):
+    reference = event_plan_reference(previous, current, previous_cert, cert)
+    native = RUST_POLICY
+    if native is None:
+        return reference
+    return native.guarded(reference, lambda: native.events(
+        previous, current, bool(previous_cert), bool(cert),
+        bool(previous_cert and cert and previous_cert["fingerprint"] == cert["fingerprint"])))
 
 
 def remaining(deadline, cancelled=None):
@@ -502,12 +536,12 @@ class Store:
             return {k: result.get(k) for k in ("fingerprint", "expires_at", "trusted")}
         return None
 
-    def event(self, item, result, kind, previous_status, previous_cert=None, cert=None):
+    def event(self, item, result, kind, previous_status, previous_cert=None, cert=None, *, alert):
         record = dict(id=secrets.token_hex(16), target_id=item["id"], host=item["host"],
                       port=item["port"], label=item["label"], kind=kind,
                       checked_at=result.get("checked_at") or utcnow().isoformat(),
                       status=result["status"], previous_status=previous_status,
-                      alert=kind != "certificate_changed" and result["status"] != "healthy",
+                      alert=alert,
                       trusted=result.get("trusted"), days=result.get("days"),
                       expires_at=result.get("expires_at"))
         if cert:
@@ -648,15 +682,16 @@ class Store:
             previous = (item.get("result") or {}).get("status")
             previous_cert = item.get("last_certificate")
             cert = self.certificate(result)
-            if previous is None or previous != result["status"]:
-                self.event(item, result, "first_check" if previous is None else "status_changed",
-                           previous, cert=cert)
-            if cert and previous_cert and cert["fingerprint"] != previous_cert["fingerprint"]:
+            flags = event_plan(previous, result["status"], previous_cert, cert)
+            if flags & (FIRST | STATUS):
+                self.event(item, result, "first_check" if flags & FIRST else "status_changed",
+                           previous, cert=cert, alert=bool(flags & ALERT))
+            if flags & CERTIFICATE:
                 self.event(item, result, "certificate_changed", previous,
-                           previous_cert=previous_cert, cert=cert)
+                           previous_cert=previous_cert, cert=cert, alert=False)
             item["result"] = result
             item["awaiting_refresh"] = False
-            if cert:
+            if flags & REMEMBER:
                 item["last_certificate"] = cert
             try:
                 self.save()
@@ -1057,6 +1092,7 @@ class App(BaseHTTPRequestHandler):
 
 
 def main(argv=None, *, open_browser=False):
+    global RUST_POLICY
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bind", default="127.0.0.1", choices=["127.0.0.1", "0.0.0.0"],
                         help="Use 0.0.0.0 only with --container-mode and a host loopback port mapping.")
@@ -1067,6 +1103,8 @@ def main(argv=None, *, open_browser=False):
     parser.add_argument("--interval", type=int, default=900, help="Check interval in seconds (minimum 60).")
     parser.add_argument("--data", default="data/targets.json")
     parser.add_argument("--demo", action="store_true", help="Isolated simulated demo, no TLS connections or persistent changes.")
+    parser.add_argument("--rust-core", action="store_true",
+                        help="Opt in to the Rust validity/history policy preview with Python parity guard.")
     args = parser.parse_args(argv)
     if args.interval < 60:
         parser.error("--interval must be at least 60")
@@ -1075,6 +1113,13 @@ def main(argv=None, *, open_browser=False):
     if not 0 <= args.port <= 65535:
         parser.error("Port must be 0–65535.")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    RUST_POLICY = None
+    if args.rust_core:
+        try:
+            RUST_POLICY = NativePolicy()
+        except (OSError, ValueError, AttributeError) as exc:
+            parser.error(f"Cannot enable Rust policy preview: {exc}")
+        print("Rust policy preview enabled (Python parity guard active).", flush=True)
     demo_dir = tempfile.TemporaryDirectory() if args.demo else None
     try:
         store = Store(Path(demo_dir.name)/"demo.json" if demo_dir else args.data)

@@ -14,18 +14,26 @@ import zipfile
 
 
 exe = Path(sys.argv[1]).resolve()
+rust_preview = sys.argv[2:] == ["--rust-core"]
+assert not sys.argv[2:] or rust_preview
 with socket.socket() as sock:
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
 
 base = f"http://127.0.0.1:{port}"
-process = subprocess.Popen([str(exe), "--demo", "--port", str(port)],
+process = subprocess.Popen([str(exe), "--demo", "--port", str(port), *sys.argv[2:]],
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            text=True, encoding="utf-8", errors="replace")
 session_ready = threading.Event()
 session = []
+preview_ready = threading.Event()
+parity_failed = threading.Event()
 def read_console():
     for line in process.stdout:
+        if "Rust policy preview enabled (Python parity guard active)." in line:
+            preview_ready.set()
+        if "Rust policy preview disabled after parity check" in line:
+            parity_failed.set()
         match = re.search(r"#session=([A-Za-z0-9_-]{43})", line)
         if match:
             session.append(match.group(1))
@@ -47,6 +55,7 @@ try:
     assert "<title>CybWatch" in html
     assert session_ready.wait(15), "Executable did not print a private session link"
     token=session[0]
+    assert preview_ready.is_set() == rust_preview, "Unexpected native preview startup"
     assert token not in html
     assert "CybWatch 0.3.3" in html
     for route in ["/api/targets", "/api/export", "/api/history/export", "/api/targets/export"]:
@@ -91,7 +100,8 @@ try:
         assert json.load(response)["paused"] is False
     with authenticated("/api/targets/"+target["id"]+"/pause","POST") as response:
         assert json.load(response)["paused"] is True
-    print("CybWatch: frozen Windows executable served web assets and processed synthetic data successfully.")
+    assert not parity_failed.is_set(), "Unexpected native parity fallback"
+    print("CybWatch: frozen Windows executable served web assets and processed synthetic data successfully. Native preview:", rust_preview)
 finally:
     if process.poll() is None:
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], check=False, capture_output=True)

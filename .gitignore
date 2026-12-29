@@ -6,3 +6,5 @@ data/
 *.tmp
 .pytest_cache/
 screenshots/
+
+rust-core/target/

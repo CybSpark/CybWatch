@@ -1,0 +1,15 @@
+[package]
+name = "cybwatch-policy"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.85"
+description = "Bounded, offline certificate validity and history policy for CybWatch"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = 2
+lto = true
+codegen-units = 1

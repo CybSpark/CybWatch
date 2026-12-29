@@ -70,6 +70,21 @@ python cybwatch.py --port 8787 --interval 900 --data data/targets.json
 ```
 `--interval` is measured in seconds (minimum 60). `--bind 0.0.0.0` is intended only for an isolated container with a loopback host mapping.
 
+## Rust policy preview (opt-in)
+
+Development branch only. Python is still the default backend and remains responsible for TLS, system trust, hostname normalization, certificate parsing, DNS, HTTP, storage and UI. The dependency-free Rust library calculates validity/trust status and expiry days, and plans first checks, status/certificate transitions, alerts and last-certificate retention. Only bounded numeric facts and fingerprint presence/equality flags cross the local ABI. Every Rust result is compared to the Python reference; the first disagreement disables native decisions for the process, logs a generic warning and returns the reference result. Missing or incompatible libraries reject explicit opt-in rather than falsely reporting Rust enabled. No speedup is claimed.
+
+Build in the checkout with a Rust toolchain (1.85+), then run:
+
+```bash
+cargo test --offline --locked --manifest-path rust-core/Cargo.toml
+cargo build --release --offline --locked --manifest-path rust-core/Cargo.toml
+python -B ci/run_rust_parity.py
+python cybwatch.py --demo --rust-core
+```
+
+Omit `--demo` for explicitly configured real targets; omit `--rust-core` for the unchanged Python backend. A Windows Rust-preview standalone build can be started as `CybWatch-Windows-x64.exe --demo --rust-core` or `CybWatch-Windows-x64.exe --rust-core`; it prints the private dashboard link and the active preview state in the console. The separate Rust policy notices archive identifies the exact native binary and toolchain notices discovered at build time. Existing release packages are unchanged. This first migration does not replace the TLS stack or imply full Rust/native-app support.
+
 ## What statuses mean
 
 | Status | Meaning |

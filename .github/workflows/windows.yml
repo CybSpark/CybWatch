@@ -2,9 +2,14 @@ name: Windows standalone
 on:
   workflow_call:
   push:
-    branches: [main, preview/unified-style]
+    branches: [main, preview/unified-style, preview/rust-core]
     paths:
       - 'cybwatch.py'
+      - 'native_policy.py'
+      - 'rust-core/**'
+      - 'ci/run_rust_parity.py'
+      - 'ci/collect_rust_notices.py'
+      - 'tests/test_rust_policy.py'
       - 'web/**'
       - 'windows_launcher.py'
       - 'ui_tests/windows_smoke.py'
@@ -52,12 +57,27 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Hash-enforced wheel install or receipt verification failed' }
           & .\.venv-build\Scripts\python.exe -I -m pip check
           if ($LASTEXITCODE -ne 0) { throw 'Locked wheel dependency graph check failed' }
+      - name: Compile dependency-free native policy and verify parity
+        shell: pwsh
+        run: |
+          rustc --version
+          cargo --version
+          cargo test --offline --locked --manifest-path rust-core/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'Rust policy tests failed' }
+          cargo build --release --offline --locked --manifest-path rust-core/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'Rust policy build failed' }
+          & .\.venv-build\Scripts\python.exe -B ci/run_rust_parity.py
+          if ($LASTEXITCODE -ne 0) { throw 'Rust policy integration tests failed' }
+      - name: Collect native policy toolchain notices and binary evidence
+        run: .\.venv-build\Scripts\python.exe -B ci/collect_rust_notices.py rust-core/target/release/cybwatch_policy.dll
       - name: Collect exact dependency, project and runtime license notices
         run: .\.venv-build\Scripts\python.exe -B collect_licenses.py --project CybWatch
       - name: Build unsigned portable executable
-        run: .\.venv-build\Scripts\python.exe -m PyInstaller --clean --noconfirm --onefile --console --name CybWatch-Windows-x64 --add-data "web:web" --add-data "LICENSE:." --add-data "third-party-licenses:third-party-licenses" windows_launcher.py
+        run: .\.venv-build\Scripts\python.exe -m PyInstaller --clean --noconfirm --onefile --console --name CybWatch-Windows-x64 --add-data "web:web" --add-data "LICENSE:." --add-data "third-party-licenses:third-party-licenses" --add-binary "rust-core/target/release/cybwatch_policy.dll:native" --add-data "rust-preview-notices:rust-preview-notices" windows_launcher.py
       - name: Smoke test executable on Windows
         run: .\.venv-build\Scripts\python.exe ui_tests/windows_smoke.py dist/CybWatch-Windows-x64.exe
+      - name: Smoke test native preview in frozen executable
+        run: .\.venv-build\Scripts\python.exe ui_tests/windows_smoke.py dist/CybWatch-Windows-x64.exe --rust-core
       - name: SHA-256 integrity manifest
         shell: pwsh
         run: |
@@ -66,7 +86,9 @@ jobs:
           Get-Content dist/SHA256SUMS.txt
       - name: Stage the notice archive without changing artifact layout
         shell: pwsh
-        run: Move-Item -LiteralPath CybWatch-Third-Party-Licenses.zip -Destination dist/CybWatch-Third-Party-Licenses.zip
+        run: |
+          Move-Item -LiteralPath CybWatch-Third-Party-Licenses.zip -Destination dist/CybWatch-Third-Party-Licenses.zip
+          Move-Item -LiteralPath CybWatch-Rust-Policy-Notices.zip -Destination dist/CybWatch-Rust-Policy-Notices.zip
       - name: Record exact build environment, enforced lock and verified receipt
         run: .\.venv-build\Scripts\python.exe -B record_build_environment.py --project CybWatch --artifact dist/CybWatch-Windows-x64.exe --notice-archive dist/CybWatch-Third-Party-Licenses.zip --pip-report pip-build-install.json --lock ci/windows-build-lock.txt --install-receipt pip-build-install-receipt.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -77,4 +99,5 @@ jobs:
             dist/SHA256SUMS.txt
             dist/BUILD-ENVIRONMENT.json
             dist/CybWatch-Third-Party-Licenses.zip
+            dist/CybWatch-Rust-Policy-Notices.zip
           if-no-files-found: error
