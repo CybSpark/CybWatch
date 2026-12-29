@@ -30,7 +30,7 @@ from urllib.parse import urlsplit
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
 
-from native_policy import NativePolicy, delta_us, FIRST, STATUS, CERTIFICATE, ALERT, REMEMBER
+from native_policy import NativePolicy, delta_us, FIRST, STATUS, CERTIFICATE, ALERT, REMEMBER, ascii_endpoint_candidate
 
 WEB = Path(__file__).parent / "web"
 TIMEOUT = 8
@@ -65,7 +65,7 @@ def has_control(value):
     return any(unicodedata.category(c) in {"Cc", "Cf", "Cs"} for c in value)
 
 
-def normalize(host, port=443):
+def normalize_reference(host, port=443):
     if not isinstance(host, str) or not host.strip() or len(host) > 253 or has_control(host):
         raise ValueError("Enter a valid hostname or IP address (no control characters).")
     host = host.strip()
@@ -111,6 +111,20 @@ def normalize(host, port=443):
     if not 1 <= port <= 65535:
         raise ValueError("Port must be from 1 to 65535.")
     return host, port
+
+
+def normalize(host, port=443):
+    native = RUST_POLICY
+    if native is None or not ascii_endpoint_candidate(host, port):
+        return normalize_reference(host, port)
+    # A rejected reference remains rejected with exactly its original message.
+    # A native acceptance disagreement disables preview, never admits an endpoint.
+    try:
+        reference = normalize_reference(host, port)
+    except ValueError:
+        native.guarded(None, lambda: native.normalize_ascii(host, port))
+        raise
+    return native.guarded(reference, lambda: native.normalize_ascii(host, port))
 
 
 def classify_reference(not_before, not_after, now, trusted, warn_days):

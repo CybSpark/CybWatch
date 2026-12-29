@@ -35,6 +35,12 @@ jobs:
       - run: cargo build --release --offline --locked --manifest-path rust-core/Cargo.toml
       - run: python -m pip install -r requirements.txt
       - run: python -B ci/run_rust_parity.py
+      - run: python -B ci/benchmark_rust_policy.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rust-policy-benchmark-Linux
+          path: BENCHMARK-RUST-POLICY.json
+          if-no-files-found: error
   docker-python:
     runs-on: ubuntu-latest
     steps:

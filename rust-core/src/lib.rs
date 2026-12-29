@@ -1,8 +1,10 @@
 //! CybWatch policy preview: pure decisions over bounded, validated facts.
 //!
-//! No sockets, clocks, files, certificate parsing, hostname matching, TLS trust
-//! validation, DNS, globals, strings, callbacks, allocator ownership or pointers
-//! cross the ABI. Python retains those boundaries.
+//! No sockets, clocks, files, certificate parsing, TLS hostname matching, trust
+//! validation, DNS, globals, callbacks, allocator ownership or raw pointers.
+//! Stage 2 adds bounded ASCII endpoint normalization via fixed C ABI structs.
+mod endpoint;
+pub use endpoint::{cw_normalize_ascii, normalize_ascii, EndpointInput, EndpointOutput};
 const DAY_US: i64 = 86_400_000_000;
 const LIMIT_US: i64 = 315_537_897_599_999_999;
 const INVALID_CLASS: i64 = i64::MIN;
@@ -22,7 +24,7 @@ const REMEMBER: u32 = 16;
 
 #[no_mangle]
 pub extern "C" fn cw_policy_abi() -> u32 {
-    1
+    2
 }
 
 /// start/end are microseconds relative to the observation time, not Unix time.

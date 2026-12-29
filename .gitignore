@@ -8,3 +8,4 @@ data/
 screenshots/
 
 rust-core/target/
+BENCHMARK-RUST-POLICY.json
