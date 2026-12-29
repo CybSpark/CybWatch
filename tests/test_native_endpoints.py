@@ -1,5 +1,6 @@
 """Endpoint configuration parity (synthetic only; no DNS/TLS operations)."""
 import os
+import ipaddress
 import random
 import unittest
 from unittest.mock import patch
@@ -14,7 +15,9 @@ VALID_ENDPOINTS = [
     ("192.0.2.1.", 443, ("192.0.2.1", 443)),
     ("2001:DB8:0:0:0:0:0:1", "4_43", ("2001:db8::1", 443)),
     ("2001:0:0:1:0:0:1:1", 443, ("2001::1:0:0:1:1", 443)),
-    ("::ffff:192.0.2.4", 443, ("::ffff:c000:204", 443)),
+    ("::ffff:192.0.2.4", 443, (str(ipaddress.IPv6Address("::ffff:c000:204")), 443)),
+    ("::ffff:c000:204%LocalIF", 443, (str(ipaddress.IPv6Address("::ffff:c000:204%LocalIF")), 443)),
+    ("::192.0.2.4", 443, ("::c000:204", 443)),
     ("FE80::1%LocalIF_1", 8443, ("fe80::1%LocalIF_1", 8443)),
     ("::", 443, ("::", 443)),
     ("0x", 443, ("0x", 443)),
@@ -63,7 +66,8 @@ class NativeEndpointParityTest(unittest.TestCase):
     def setUpClass(cls):
         if not library_path().exists() and os.environ.get("CYBWATCH_REQUIRE_RUST_TESTS") != "1":
             raise unittest.SkipTest("Rust preview library not built.")
-        cls.native = NativePolicy()
+    def setUp(self):
+        self.native = NativePolicy()
 
     def test_examples_rejections_and_wrappers(self):
         with patch.object(cybwatch, "RUST_POLICY", self.native):
@@ -87,7 +91,6 @@ class NativeEndpointParityTest(unittest.TestCase):
     def test_generated_differential_cases(self):
         # A deterministic mixture of valid IPs, DNS labels, near-invalid
         # labels and numeric aliases. No calls to the system resolver.
-        import ipaddress
         rng = random.Random(20261229)
         count=0
         with patch.object(cybwatch, "RUST_POLICY", self.native):

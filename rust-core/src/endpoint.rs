@@ -10,6 +10,7 @@ pub const HOST_CAP: usize = 253;
 pub struct EndpointInput {
     pub len: u32,
     pub port: u32,
+    pub mapped_dotted: u32,
     pub host: [u8; HOST_CAP],
 }
 #[repr(C)]
@@ -27,7 +28,8 @@ impl EndpointOutput {
 }
 
 // Leftmost longest zero run, minimum length two; hex form for IPv4-mapped
-// addresses matches ipaddress.IPv6Address.compressed rather than dotted display.
+// addresses matches older Python ipaddress; newer patch versions choose dotted
+// style via the explicit compatibility flag.
 fn canonical_v6(ip: Ipv6Addr) -> String {
     let parts = ip.segments();
     let (mut best_start, mut best_len) = (0, 0);
@@ -68,7 +70,7 @@ fn numeric_label(label: &str) -> bool {
 
 /// Returns canonical ASCII hostname or literal IP, including a preserved zone
 /// only on IPv6. No resolver, IDNA conversion or certificate identity checks.
-pub fn normalize_ascii(raw: &[u8], port: u32) -> Option<String> {
+pub fn normalize_ascii(raw: &[u8], port: u32, mapped_dotted: bool) -> Option<String> {
     if raw.is_empty() || raw.len() > HOST_CAP || !(1..=65535).contains(&port)
         || raw.iter().any(|b| !b.is_ascii() || b.is_ascii_control()) {
         return None;
@@ -86,7 +88,14 @@ pub fn normalize_ascii(raw: &[u8], port: u32) -> Option<String> {
         None => (host, None),
     };
     if let Ok(ip) = addr.parse::<Ipv6Addr>() {
-        let mut canonical = canonical_v6(ip);
+        let mut canonical = if mapped_dotted {
+            match ip.to_ipv4_mapped() {
+                Some(v4) => format!("::ffff:{v4}"),
+                None => canonical_v6(ip),
+            }
+        } else {
+            canonical_v6(ip)
+        };
         if let Some(scope) = scope {
             canonical.push('%');
             canonical.push_str(scope);
@@ -116,7 +125,8 @@ pub extern "C" fn cw_normalize_ascii(input: EndpointInput) -> EndpointOutput {
     let Some(raw) = input.host.get(..input.len as usize) else {
         return EndpointOutput::rejected();
     };
-    let Some(canonical) = normalize_ascii(raw, input.port) else {
+    if input.mapped_dotted > 1 { return EndpointOutput::rejected(); }
+    let Some(canonical) = normalize_ascii(raw, input.port, input.mapped_dotted == 1) else {
         return EndpointOutput::rejected();
     };
     let mut result = EndpointOutput::rejected();
@@ -142,16 +152,27 @@ mod tests {
             ("fe80:0:0:0:0:0:0:1%If_1", "fe80::1%If_1"),
             ("1.example.test", "1.example.test"),
         ] {
-            assert_eq!(normalize_ascii(raw.as_bytes(), 443).as_deref(), Some(expected));
+            assert_eq!(normalize_ascii(raw.as_bytes(), 443, false).as_deref(), Some(expected));
+        }
+    }
+    #[test]
+    fn mapped_spelling_follows_explicit_python_compatibility() {
+        for (raw, hex, dotted) in [
+            ("::ffff:192.0.2.4", "::ffff:c000:204", "::ffff:192.0.2.4"),
+            ("::ffff:c000:204%If_1", "::ffff:c000:204%If_1", "::ffff:192.0.2.4%If_1"),
+            ("::192.0.2.4", "::c000:204", "::c000:204"),
+        ] {
+            assert_eq!(normalize_ascii(raw.as_bytes(), 443, false).as_deref(), Some(hex));
+            assert_eq!(normalize_ascii(raw.as_bytes(), 443, true).as_deref(), Some(dotted));
         }
     }
     #[test]
     fn rejects_controls_aliases_and_bad_abi_length() {
         for raw in ["127.1", "001.0.0.1", "0x7f000001", "4..test", "https://a.test",
                     "a.test\t", "a\0b", "::1%a%b", "::1%a/b", "пример.рф"] {
-            assert_eq!(normalize_ascii(raw.as_bytes(), 443), None);
+            assert_eq!(normalize_ascii(raw.as_bytes(), 443, false), None);
         }
-        assert_eq!(normalize_ascii(b"example.test", 65536), None);
-        assert_eq!(cw_normalize_ascii(EndpointInput{len: u32::MAX, port:443, host:[0; HOST_CAP]}).ok,0);
+        assert_eq!(normalize_ascii(b"example.test", 65536, false), None);
+        assert_eq!(cw_normalize_ascii(EndpointInput{len: u32::MAX, port:443, mapped_dotted:0, host:[0; HOST_CAP]}).ok,0);
     }
 }

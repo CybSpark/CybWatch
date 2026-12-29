@@ -66,7 +66,8 @@ def main():
              "source_commit":os.environ.get("GITHUB_SHA"),"run_id":os.environ.get("GITHUB_RUN_ID"),
              "python":platform.python_version(),"rustc":subprocess.check_output(["rustc","--version"],text=True).strip(),
              "platform":platform.platform(),"machine":platform.machine(),"logical_cpus":os.cpu_count(),
-             "runner_image":os.environ.get("ImageVersion"),"repeats":REPEATS,"rounds_per_repeat":ROUNDS,
+             "runner_image":os.environ.get("ImageVersion"),"mapped_ipv6_spelling":str(ipaddress.IPv6Address("::ffff:c000:201")),
+             "repeats":REPEATS,"rounds_per_repeat":ROUNDS,
              "endpoint_mix":{"dns":25,"ipv4":25,"ipv6":25,"scoped_ipv6":25},
              "normalization":modes,"full_config_validation":cfg}
         path=Path("BENCHMARK-RUST-POLICY.json")

@@ -24,7 +24,7 @@ const REMEMBER: u32 = 16;
 
 #[no_mangle]
 pub extern "C" fn cw_policy_abi() -> u32 {
-    2
+    3
 }
 
 /// start/end are microseconds relative to the observation time, not Unix time.

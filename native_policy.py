@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import ipaddress
 import logging
 from pathlib import Path
 import sys
@@ -16,10 +17,13 @@ FIRST, STATUS, CERTIFICATE, ALERT, REMEMBER = 1, 2, 4, 8, 16
 LOG = logging.getLogger("cybwatch")
 
 HOST_CAP = 253
+# ipaddress changed mapped IPv6 presentation in Python patch versions.
+# Derive the actual runtime convention once; don't guess by OS/version.
+MAPPED_DOTTED = str(ipaddress.IPv6Address("::ffff:c000:201")) == "::ffff:192.0.2.1"
 
 class EndpointInput(ctypes.Structure):
     _fields_ = [("len", ctypes.c_uint32), ("port", ctypes.c_uint32),
-                ("host", ctypes.c_uint8 * HOST_CAP)]
+                ("mapped_dotted", ctypes.c_uint32), ("host", ctypes.c_uint8 * HOST_CAP)]
 
 class EndpointOutput(ctypes.Structure):
     _fields_ = [("ok", ctypes.c_uint32), ("len", ctypes.c_uint32),
@@ -70,7 +74,7 @@ class NativePolicy:
         lib = ctypes.CDLL(str(path))
         abi = lib.cw_policy_abi
         abi.argtypes, abi.restype = [], ctypes.c_uint32
-        if abi() != 2:
+        if abi() != 3:
             raise ValueError("Unsupported Rust policy ABI.")
         self.lib = lib
         self.class_fn = lib.cw_classify
@@ -89,7 +93,7 @@ class NativePolicy:
                 or self.events("unreachable", "untrusted", True, True, False)
                 != (STATUS | CERTIFICATE | ALERT | REMEMBER)
                 or self.normalize_ascii("Example.TEST.", 443) != ("example.test", 443)
-                or self.normalize_ascii("::ffff:192.0.2.1", 443) != ("::ffff:c000:201", 443)
+                or self.normalize_ascii("::ffff:192.0.2.1", 443) != (str(ipaddress.IPv6Address("::ffff:c000:201")), 443)
                 or self.normalize_ascii("0x7f000001", 443) is not None):
             raise ValueError("Rust policy self-test failed.")
 
@@ -114,6 +118,7 @@ class NativePolicy:
         packet = EndpointInput()
         packet.len = len(raw)
         packet.port = port_input(port)
+        packet.mapped_dotted = int(MAPPED_DOTTED)
         packet.host[:len(raw)] = raw
         result = self.normalize_fn(packet)
         if result.ok == 0 and result.len == 0 and result.port == 0:
